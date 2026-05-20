@@ -1,0 +1,39 @@
+# Local editor and assistant state
+.claude/
+.idea/
+.vscode/
+*.iml
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Generated outputs, renders, and logs
+outputs/
+**/outputs/
+docx_render*/
+render_format_fixed/
+paper_revision_work/
+paper_submission_revision/
+*.log
+*.err
+*.err.log
+
+# Extracted third-party model bundles
+uav_swarm_project/inputs/uav_models/uav_model_1/
+uav_swarm_project/inputs/uav_models/uav_model_2/
+uav_swarm_project/inputs/uav_models/uav_model_3/
+
+# Local archives and transient audit files
+uav_swarm_project.zip
+archive.zip
+docx_format_audit_*.json
+docx_paragraphs_initial.txt
+fix_docx_format.py
+polish_docx_layout.py

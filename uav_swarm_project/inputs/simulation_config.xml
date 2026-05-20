@@ -1,0 +1,38 @@
+<?xml version='1.0' encoding='utf-8'?>
+<simulationConfig version="1">
+  <runtime modelsDir="inputs/uav_models" outDir="outputs/paper_pybullet_experiment" drones="15" steps="1000" runs="3" episodes="80" simHz="120" controlHz="20" seed="17" />
+  <environment name="Constrained swarm reconnaissance-confirmation-tracking scenario">
+    <base id="base" label="Base" x="-18" y="-16" z="1.4" width="8" depth="6" />
+    <weakCommunicationZone id="weak_comm" label="Weak Communication Zone" x="0.5" y="0" radius="8" start="620" end="930" penalty="26" />
+    <lowEnergy drones="8,9,10,11" start="640" end="930" extraDrain="0.07" />
+    <regions>
+      <region id="region_a" label="Reconnaissance Area A" x="-12" y="7" z="4.2" width="14" depth="10" />
+      <region id="region_b" label="Reconnaissance Area B" x="10" y="9" z="4.4" width="13" depth="9" />
+      <region id="tracking_region" label="Tracking Area" x="13" y="-5" z="4.8" width="11" depth="8" />
+    </regions>
+    <targets>
+      <target id="T1" label="Target 1" x="-15" y="8.5" z="4.2" detectTime="260" confirmTime="330" vx="0" vy="0" />
+      <target id="T2" label="Target 2" x="7.5" y="10.5" z="4.4" detectTime="420" confirmTime="480" vx="0" vy="0" />
+      <target id="T3" label="Target 3" x="13" y="-5" z="4.8" detectTime="540" confirmTime="610" vx="0.012" vy="0.008" />
+    </targets>
+    <groups>
+      <group id="G1" role="search-confirm" region="region_a" target="T1" drones="0,1,2,3" />
+      <group id="G2" role="search-confirm" region="region_b" target="T2" drones="4,5,6,7" />
+      <group id="G3" role="track-relay" region="tracking_region" target="T3" drones="8,9,10" />
+      <group id="G4" role="reserve-recovery" region="tracking_region" target="T3" drones="11，12，13，14" />
+    </groups>
+    <tasks>
+      <task id="launch" label="Launch to assigned regions" type="launch" start="0" end="140" groups="*" drones="" region="group" target="" missionStatus="exploration" formation="grid" radius="0" />
+      <task id="regional_reconnaissance" label="Regional reconnaissance" type="search" start="140" end="320" groups="*" drones="" region="group" target="" missionStatus="exploration" formation="random" radius="0" />
+      <task id="confirm_g1" label="G1 confirms target T1" type="confirm" start="320" end="620" groups="G1" drones="" region="group" target="T1" missionStatus="surveillance" formation="circle" radius="2.4" />
+      <task id="confirm_g2" label="G2 confirms target T2" type="confirm" start="320" end="620" groups="G2" drones="" region="group" target="T2" missionStatus="surveillance" formation="circle" radius="2.4" />
+      <task id="confirm_tracking_groups" label="Tracking groups confirm T3" type="confirm" start="320" end="620" groups="G3,G4" drones="" region="tracking_region" target="T3" missionStatus="surveillance" formation="circle" radius="2.4" />
+      <task id="continuous_tracking" label="Continuous tracking" type="track" start="620" end="740" groups="G3,G4" drones="" region="tracking_region" target="T3" missionStatus="surveillance" formation="circle" radius="3.4" />
+      <task id="search_support_during_tracking" label="Search support during tracking" type="search" start="620" end="740" groups="G1,G2" drones="" region="group" target="" missionStatus="surveillance" formation="circle" radius="0" />
+      <task id="relay_support" label="Relay support for weak communication" type="relay" start="740" end="930" groups="G1,G2" drones="2,3,6,7" region="group" target="" missionStatus="surveillance" formation="line" radius="0" />
+      <task id="tracking_support" label="Remaining groups support T3 tracking" type="track" start="740" end="930" groups="G1,G2" drones="" region="tracking_region" target="T3" missionStatus="surveillance" formation="line" radius="3.2" />
+      <task id="low_energy_recovery" label="Low-energy recovery" type="return" start="740" end="930" groups="G3,G4" drones="" region="tracking_region" target="T3" missionStatus="return" formation="line" radius="0" />
+      <task id="return_recovery" label="Return and recovery" type="return" start="930" end="999999" groups="*" drones="" region="group" target="" missionStatus="return" formation="line" radius="0" />
+    </tasks>
+  </environment>
+</simulationConfig>

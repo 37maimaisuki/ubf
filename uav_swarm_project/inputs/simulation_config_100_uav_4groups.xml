@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<simulationConfig version="1">
+  <runtime modelsDir="inputs/uav_models" outDir="outputs/uav100_4groups_full" drones="100" steps="1000" runs="3" episodes="80" simHz="120" controlHz="20" seed="20260512" />
+  <environment name="100-UAV four-group reconnaissance-confirmation-tracking mission">
+    <base id="base" label="Base" x="-22" y="-18" z="1.6" width="14" depth="10" />
+    <weakCommunicationZone id="weak_comm" label="Weak Communication Zone" x="1" y="-1" radius="10" start="650" end="880" penalty="26" />
+    <lowEnergy drones="75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99" start="660" end="930" extraDrain="0.055" />
+    <regions>
+      <region id="region_alpha" label="Recon Alpha" x="-18" y="8" z="4.6" width="16" depth="12" />
+      <region id="region_bravo" label="Recon Bravo" x="3" y="12" z="4.8" width="16" depth="12" />
+      <region id="region_charlie" label="Track Charlie" x="18" y="5" z="5" width="14" depth="10" />
+      <region id="region_delta" label="Support Delta" x="10" y="-9" z="4.8" width="15" depth="11" />
+    </regions>
+    <targets>
+      <target id="T1" label="Target 1" x="-19.5" y="9" z="4.6" detectTime="260" confirmTime="370" vx="0" vy="0" />
+      <target id="T2" label="Target 2" x="2" y="13" z="4.8" detectTime="310" confirmTime="420" vx="0" vy="0" />
+      <target id="T3" label="Target 3" x="18" y="5" z="5" detectTime="430" confirmTime="550" vx="0.01" vy="0.006" />
+      <target id="T4" label="Target 4" x="10" y="-9" z="4.8" detectTime="500" confirmTime="620" vx="-0.008" vy="0.01" />
+    </targets>
+    <groups>
+      <group id="G1" role="search-confirm-alpha" region="region_alpha" target="T1" drones="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24" />
+      <group id="G2" role="search-confirm-bravo" region="region_bravo" target="T2" drones="25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49" />
+      <group id="G3" role="track-charlie" region="region_charlie" target="T3" drones="50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74" />
+      <group id="G4" role="relay-recovery-delta" region="region_delta" target="T4" drones="75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99" />
+    </groups>
+    <tasks>
+      <task id="launch" label="Launch to assigned four regions" type="launch" start="0" end="150" groups="*" drones="" region="group" target="" missionStatus="exploration" formation="grid" radius="0" />
+      <task id="parallel_recon" label="Parallel regional reconnaissance" type="search" start="150" end="360" groups="*" drones="" region="group" target="" missionStatus="exploration" formation="random" radius="0" />
+      <task id="confirm_alpha" label="G1 confirms T1" type="confirm" start="360" end="580" groups="G1" drones="" region="group" target="T1" missionStatus="surveillance" formation="circle" radius="3.2" />
+      <task id="confirm_bravo" label="G2 confirms T2" type="confirm" start="360" end="580" groups="G2" drones="" region="group" target="T2" missionStatus="surveillance" formation="circle" radius="3.2" />
+      <task id="confirm_charlie" label="G3 confirms T3" type="confirm" start="360" end="620" groups="G3" drones="" region="group" target="T3" missionStatus="surveillance" formation="circle" radius="3.4" />
+      <task id="confirm_delta" label="G4 confirms T4" type="confirm" start="360" end="620" groups="G4" drones="" region="group" target="T4" missionStatus="surveillance" formation="circle" radius="3.4" />
+      <task id="continuous_tracking" label="G3/G4 continuous tracking" type="track" start="620" end="760" groups="G3,G4" drones="" region="region_charlie" target="T3" missionStatus="surveillance" formation="circle" radius="4" />
+      <task id="search_support" label="G1/G2 support search during tracking" type="search" start="620" end="760" groups="G1,G2" drones="" region="group" target="" missionStatus="surveillance" formation="circle" radius="2.4" />
+      <task id="relay_support" label="Selected relay support through weak communication zone" type="relay" start="760" end="900" groups="G1,G2,G4" drones="20,21,22,23,24,45,46,47,48,49,75,76,77,78,79" region="group" target="" missionStatus="surveillance" formation="line" radius="0" />
+      <task id="tracking_support" label="G1/G2 reinforce T3 tracking" type="track" start="760" end="900" groups="G1,G2" drones="" region="region_charlie" target="T3" missionStatus="surveillance" formation="line" radius="3.6" />
+      <task id="low_energy_recovery" label="G4 low-energy recovery" type="return" start="760" end="930" groups="G4" drones="" region="group" target="T4" missionStatus="return" formation="line" radius="0" />
+      <task id="return_recovery" label="Full swarm return and recovery" type="return" start="930" end="1000" groups="*" drones="" region="group" target="" missionStatus="return" formation="line" radius="0" />
+    </tasks>
+  </environment>
+</simulationConfig>

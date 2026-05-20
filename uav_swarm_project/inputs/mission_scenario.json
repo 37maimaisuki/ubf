@@ -1,0 +1,79 @@
+{
+  "name": "PyBullet UBF mission scenario",
+  "description": "Explicit task regions used by the web visual platform and online PyBullet runs.",
+  "base": {
+    "id": "base-1",
+    "label": "出发基地",
+    "center": [0.0, -18.0, 1.2],
+    "size": [8.0, 6.0],
+    "color": "#1f2624"
+  },
+  "tasks": [
+    {
+      "id": "attack",
+      "label": "攻击",
+      "mission_status": "attack",
+      "formation": "line",
+      "color": "#b94444",
+      "center": [14.0, 6.0, 5.2],
+      "size": [10.0, 8.0],
+      "altitude": 5.2,
+      "priority": 0.95
+    },
+    {
+      "id": "delivery",
+      "label": "投递",
+      "mission_status": "delivery",
+      "formation": "grid",
+      "color": "#b66d17",
+      "center": [-12.0, 8.0, 3.6],
+      "size": [9.0, 7.0],
+      "altitude": 3.6,
+      "priority": 0.78
+    },
+    {
+      "id": "reconnaissance",
+      "label": "侦察",
+      "mission_status": "exploration",
+      "formation": "random",
+      "color": "#2663a7",
+      "center": [-10.0, -9.0, 4.4],
+      "size": [14.0, 10.0],
+      "altitude": 4.4,
+      "priority": 0.74
+    },
+    {
+      "id": "surveillance",
+      "label": "监视",
+      "mission_status": "surveillance",
+      "formation": "circle",
+      "color": "#21835b",
+      "center": [6.0, -11.0, 5.0],
+      "size": [12.0, 9.0],
+      "altitude": 5.0,
+      "priority": 0.86
+    },
+    {
+      "id": "relay",
+      "label": "中继",
+      "mission_status": "relay",
+      "formation": "circle",
+      "color": "#6c4aa1",
+      "center": [0.0, 0.0, 6.2],
+      "size": [8.0, 8.0],
+      "altitude": 6.2,
+      "priority": 0.76
+    },
+    {
+      "id": "return",
+      "label": "返航",
+      "mission_status": "return",
+      "formation": "line",
+      "color": "#66706d",
+      "center": [0.0, 15.0, 3.0],
+      "size": [10.0, 5.0],
+      "altitude": 3.0,
+      "priority": 0.58
+    }
+  ]
+}
