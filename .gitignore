@@ -1,6 +1,15 @@
-# Local editor and assistant state
+# Locally installed third-party software and documentation
+/afsim-2.9.0-win64/
+/辅助安装包/
+/AFSim中文教程/
+
+# Temporary work, duplicate backups, and local tool state
+/tmp/
+/backups/
+/.codex*/
 .claude/
 .idea/
+.vs/
 .vscode/
 *.iml
 
@@ -13,6 +22,28 @@ __pycache__/
 .venv/
 venv/
 env/
+
+# Temporary files and environment settings
+~$*
+*.tmp
+*.bak
+.env
+.env.*
+!.env.example
+
+# Build outputs and Visual Studio caches
+build/
+*.obj
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.idb
+*.sdf
+*.ipch
+*.tlog
+*.lastbuildstate
+*.vcxproj.user
 
 # Generated outputs, renders, and logs
 outputs/
@@ -37,3 +68,9 @@ docx_format_audit_*.json
 docx_paragraphs_initial.txt
 fix_docx_format.py
 polish_docx_layout.py
+
+# Verbose diagnostic traces; structured experimental records remain tracked
+core_trace.log
+
+# Frozen evidence packages include the exact binaries used in validation
+!/paper-data/**

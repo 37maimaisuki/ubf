@@ -1,0 +1,187 @@
+simulation_name "UBF Multi-Capability Validation"
+end_time 76 sec
+
+platform_type UBF_MISSION_AGENT WSF_PLATFORM
+   spatial_domain air
+   side blue
+   category ubf-agent
+
+   mover WSF_AIR_MOVER
+      operational
+      update_interval 0.1 sec
+   end_mover
+
+   sensor mission_sensor WSF_GEOMETRIC_SENSOR
+      off
+      azimuth_field_of_view -180 deg 180 deg
+      elevation_field_of_view -90 deg 90 deg
+      maximum_range 20 km
+      frame_time 0.1 sec
+      reports_location
+      reports_velocity
+      reports_range
+      reports_iff
+      reports_type
+      track_quality 1.0
+      internal_link track_processor
+      ignore_same_side
+   end_sensor
+
+   processor track_processor WSF_TRACK_PROCESSOR
+      purge_interval 60 sec
+   end_processor
+
+   comm status_link WSF_COMM_TRANSCEIVER
+      off
+      transfer_rate 1 mbits/sec
+   end_comm
+
+   processor ubf WSF_UBF_PROCESSOR
+      update_interval 1 sec
+      ubf_model_file ../config/ubf_model.xml
+      ubf_goal DISTRIBUTED_TARGET_SEARCH
+      ubf_task ROUTE_SEARCH
+      ubf_route 34.01 -116.97 2000 m 30 m/sec
+      ubf_collision_distance 500 m
+      ubf_safe_separation 200 m
+      ubf_avoidance_turn 20
+      ubf_search_target mission-area
+      ubf_report_target control-node
+      ubf_agent_category ubf-agent
+      ubf_target_category ubf-task-target
+      ubf_auto_assign true
+      ubf_perception_enabled true
+      ubf_detection_range 20 km
+      ubf_identification_confidence 0.9
+      ubf_track_interval 0.5 sec
+      ubf_scan_azimuth 0
+      ubf_report_interval 1 sec
+   end_processor
+end_platform_type
+
+platform uav-alpha UBF_MISSION_AGENT
+   heading 90 deg
+   route
+      position 34.000n 117.015w altitude 2000 m speed 30 m/sec
+      position 34.000n 116.970w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+platform uav-bravo UBF_MISSION_AGENT
+   heading 90 deg
+   route
+      position 34.010n 117.015w altitude 2000 m speed 30 m/sec
+      position 34.010n 116.970w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+platform uav-charlie UBF_MISSION_AGENT
+   heading 90 deg
+   route
+      position 34.020n 117.015w altitude 2000 m speed 30 m/sec
+      position 34.020n 116.970w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+platform_type TASK_TARGET_ALPHA WSF_PLATFORM
+   spatial_domain land
+   side red
+   category ubf-task-target
+end_platform_type
+
+platform_type TASK_TARGET_BRAVO WSF_PLATFORM
+   spatial_domain land
+   side red
+   category ubf-task-target
+end_platform_type
+
+platform_type TASK_TARGET_CHARLIE WSF_PLATFORM
+   spatial_domain land
+   side red
+   category ubf-task-target
+end_platform_type
+
+platform target-alpha TASK_TARGET_ALPHA
+   position 34.000n 116.985w altitude 0 m
+end_platform
+
+platform target-bravo TASK_TARGET_BRAVO
+   position 34.010n 116.985w altitude 0 m
+end_platform
+
+platform target-charlie TASK_TARGET_CHARLIE
+   position 34.020n 116.985w altitude 0 m
+end_platform
+
+platform control-node WSF_PLATFORM
+   side blue
+   position 35.0n 117.0w altitude 0 m
+   add comm status_link WSF_COMM_TRANSCEIVER
+      on
+      transfer_rate 1 mbits/sec
+   end_comm
+end_platform
+
+script_variables
+   double gInitialAlpha = -1.0;
+   double gInitialBravo = -1.0;
+   double gInitialCharlie = -1.0;
+end_script_variables
+
+execute at_time 0.1 sec absolute
+   gInitialAlpha = WsfSimulation.FindPlatform("uav-alpha").GroundRangeTo(WsfGeoPoint.Construct(34.000, -116.985, 0.0));
+   gInitialBravo = WsfSimulation.FindPlatform("uav-bravo").GroundRangeTo(WsfGeoPoint.Construct(34.010, -116.985, 0.0));
+   gInitialCharlie = WsfSimulation.FindPlatform("uav-charlie").GroundRangeTo(WsfGeoPoint.Construct(34.020, -116.985, 0.0));
+end_execute
+
+execute at_time 75.9 sec absolute
+   WsfPlatform alpha = WsfSimulation.FindPlatform("uav-alpha");
+   WsfPlatform bravo = WsfSimulation.FindPlatform("uav-bravo");
+   WsfPlatform charlie = WsfSimulation.FindPlatform("uav-charlie");
+
+   double finalAlpha = alpha.GroundRangeTo(WsfGeoPoint.Construct(34.000, -116.985, 0.0));
+   double finalBravo = bravo.GroundRangeTo(WsfGeoPoint.Construct(34.010, -116.985, 0.0));
+   double finalCharlie = charlie.GroundRangeTo(WsfGeoPoint.Construct(34.020, -116.985, 0.0));
+   double progressAlpha = (gInitialAlpha - finalAlpha) / gInitialAlpha;
+   double progressBravo = (gInitialBravo - finalBravo) / gInitialBravo;
+   double progressCharlie = (gInitialCharlie - finalCharlie) / gInitialCharlie;
+
+   WsfTrack trackAlpha = alpha.CurrentTargetTrack();
+   WsfTrack trackBravo = bravo.CurrentTargetTrack();
+   WsfTrack trackCharlie = charlie.CurrentTargetTrack();
+   string nameAlpha = "NONE";
+   string nameBravo = "NONE";
+   string nameCharlie = "NONE";
+   if (trackAlpha.IsValid() && trackAlpha.Target().IsValid()) { nameAlpha = trackAlpha.Target().Name(); }
+   if (trackBravo.IsValid() && trackBravo.Target().IsValid()) { nameBravo = trackBravo.Target().Name(); }
+   if (trackCharlie.IsValid() && trackCharlie.Target().IsValid()) { nameCharlie = trackCharlie.Target().Name(); }
+
+   writeln("MULTI_EFFECT|alpha_target=", nameAlpha,
+           "|bravo_target=", nameBravo,
+           "|charlie_target=", nameCharlie,
+           "|alpha_tracks=", alpha.MasterTrackList().Count(),
+           "|bravo_tracks=", bravo.MasterTrackList().Count(),
+           "|charlie_tracks=", charlie.MasterTrackList().Count(),
+           "|alpha_progress=", progressAlpha,
+           "|bravo_progress=", progressBravo,
+           "|charlie_progress=", progressCharlie,
+           "|alpha_final=", finalAlpha,
+           "|bravo_final=", finalBravo,
+           "|charlie_final=", finalCharlie);
+
+   if ((nameAlpha == "target-alpha") &&
+       (nameBravo == "target-bravo") &&
+       (nameCharlie == "target-charlie") &&
+       (alpha.MasterTrackList().Count() >= 3) &&
+       (bravo.MasterTrackList().Count() >= 3) &&
+       (charlie.MasterTrackList().Count() >= 3) &&
+       (progressAlpha >= 0.70) && (progressBravo >= 0.70) && (progressCharlie >= 0.70) &&
+       (finalAlpha <= 800.0) && (finalBravo <= 800.0) && (finalCharlie <= 800.0))
+   {
+      writeln("-PASS- UBF multi-capability: unique assignment, identification, tracking, and task execution");
+   }
+   else
+   {
+      writeln("-FAIL- UBF multi-capability: assignment, perception, or task progress requirement not met");
+   }
+end_execute

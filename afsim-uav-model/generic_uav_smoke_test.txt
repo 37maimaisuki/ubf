@@ -1,0 +1,32 @@
+# Generic fixed-wing UAV model and movement smoke test for AFSIM 2.9.0
+#
+# Purpose: verify that AFSIM can instantiate an unmanned air platform and
+# execute level flight, turns, climb, and descent with WSF_AIR_MOVER.
+# This is an original unrestricted model built from public AFSIM syntax and
+# the movement-model descriptions in Af模型设计(1).pdf.
+
+simulation_name "Generic UAV Movement Smoke Test"
+end_time 15 min
+
+platform_type GENERIC_UAV WSF_PLATFORM
+   spatial_domain air
+   category uav
+
+   mover WSF_AIR_MOVER
+      operational
+      update_interval 0.1 sec
+   end_mover
+end_platform_type
+
+platform uav-1 GENERIC_UAV
+   side blue
+   heading 90 deg
+
+   route
+      position 34:00:00n 117:00:00e altitude 2000 m speed 40 m/sec
+      position 34:00:00n 117:02:00e altitude 2000 m speed 40 m/sec
+      position 34:02:00n 117:02:00e altitude 2500 m speed 50 m/sec
+      position 34:02:00n 117:00:00e altitude 2500 m speed 40 m/sec
+      position 34:00:00n 117:00:00e altitude 2000 m speed 40 m/sec
+   end_route
+end_platform

@@ -1,0 +1,53 @@
+# Generic 25 kg fixed-wing UAV P6DOF object.
+# Values are engineering assumptions, not measurements of a named aircraft.
+
+include_once prop/engine.txt
+
+p6dof_object_types
+   p6dof_object_type GENERIC-UAV-25KG P6DOF_BASE_TYPE
+      include aero/aero.txt
+      # Reuse AFSIM's validated fixed-wing pilot/control plumbing. These files
+      # provide the P6DOF pilot object and standard throttle/stick channels;
+      # UAV-specific gains and surface aerodynamics are a later calibration step.
+      include ../../afsim-2.9.0-win64/swdev/src/wsf_plugins/wsf_p6dof/test_mission/p6dof_types/aircraft/fa-lgt/controls/control_inputs.txt
+      include ../../afsim-2.9.0-win64/swdev/src/wsf_plugins/wsf_p6dof/test_mission/p6dof_types/aircraft/fa-lgt/controls/flight_controls.txt
+
+      mass_properties
+         # 20 kg dry mass; the fuel tank below adds 5 kg.
+         mass                       44.09245 lbs
+         moment_of_inertia_ixx       1.84391 slug*ft^2
+         moment_of_inertia_iyy       5.90050 slug*ft^2
+         moment_of_inertia_izz       7.37562 slug*ft^2
+         center_of_mass_x            0.0 ft
+         center_of_mass_y            0.0 ft
+         center_of_mass_z            0.0 ft
+      end_mass_properties
+
+      propulsion_data
+         engine MainEngine GENERIC-UAV-ENGINE
+            rel_pos_x       -1.0 ft
+            rel_pos_y        0.0 ft
+            rel_pos_z        0.0 ft
+            rel_yaw          0.0 deg
+            rel_pitch        0.0 deg
+            fuel_feed MainFuelTank
+         end_engine
+
+         fuel_tank MainFuelTank
+            max_fuel_quantity       11.02311 lbs
+            current_fuel_quantity   11.02311 lbs
+            max_flow_rate            1.0 lbs/sec
+            max_fill_rate            1.0 lbs/sec
+            max_xfer_rate            1.0 lbs/sec
+            cg_full_x                0.0 ft
+            cg_full_y                0.0 ft
+            cg_full_z                0.0 ft
+            cg_empty_x               0.0 ft
+            cg_empty_y               0.0 ft
+            cg_empty_z               0.0 ft
+         end_fuel_tank
+
+         throttle_setting_mil ThrottleMilitary
+      end_propulsion_data
+   end_p6dof_object_type
+end_p6dof_object_types

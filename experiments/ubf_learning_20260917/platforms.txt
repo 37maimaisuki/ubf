@@ -1,0 +1,65 @@
+platform_type FSM_UAV WSF_PLATFORM
+   spatial_domain air
+   side blue
+   icon fighter
+   mover WSF_AIR_MOVER
+      update_interval 0.1 sec
+      maximum_radial_acceleration 2.5 m/sec2
+      turn_rate_limit 3 deg/sec
+      at_end_of_path extrapolate
+   end_mover
+   sensor search_sensor WSF_GEOMETRIC_SENSOR
+      on
+      azimuth_field_of_view -180 deg 180 deg
+      elevation_field_of_view -90 deg 90 deg
+      maximum_range 5 km
+      frame_time 0.5 sec
+      reports_location
+      reports_type
+      reports_range
+      track_quality 1.0
+      ignore_same_side
+      internal_link tracks
+   end_sensor
+   processor tracks WSF_TRACK_PROCESSOR
+      purge_interval 10 sec
+   end_processor
+   comm status_link WSF_COMM_TRANSCEIVER
+      network_name mission-network
+      on
+      transfer_rate 1 mbits/sec
+      internal_link messages
+   end_comm
+   processor messages WSF_SCRIPT_PROCESSOR
+      on_message
+         type FSM_STATUS
+         script
+            Receive(PLATFORM,MESSAGE);
+         end_script
+      end_on_message
+   end_processor
+end_platform_type
+platform_type OBJECTIVE WSF_PLATFORM
+   spatial_domain land
+   side red
+   icon target
+end_platform_type
+platform BASE WSF_PLATFORM
+   side blue
+   icon command_post
+   position 35.0n 117.0w altitude 150 m
+   add comm status_link WSF_COMM_TRANSCEIVER
+      network_name mission-network
+      on
+      transfer_rate 1 mbits/sec
+      internal_link messages
+   end_comm
+   add processor messages WSF_SCRIPT_PROCESSOR
+      on_message
+         type FSM_STATUS
+         script
+            Receive(PLATFORM,MESSAGE);
+         end_script
+      end_on_message
+   end_processor
+end_platform

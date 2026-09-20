@@ -1,0 +1,102 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ubf-model version="2">
+  <behaviors>
+    <composite id="MOBILITY_BEHAVIORS" policy="RANKED">
+      <leaf id="AVOID_COLLISION" template="AVOID_COLLISION" semantic-type="NAVIGATION" intent="avoid_collision" recommendation="0">
+        <when source="flag" key="ready" value="true" />
+        <when source="flag" key="obstacle_threat" value="true" />
+      </leaf>
+      <leaf id="RELAY_ORBIT" template="RELAY_ORBIT" semantic-type="NAVIGATION" intent="relay_orbit" recommendation="0">
+        <when source="flag" key="ready" value="true" />
+        <when source="flag" key="relay_role" value="true" />
+      </leaf>
+      <leaf id="APPROACH_TARGET" template="APPROACH_TARGET" semantic-type="NAVIGATION" intent="approach_target" recommendation="0">
+        <when source="flag" key="ready" value="true" />
+        <when source="flag" key="target_known" value="true" />
+        <when source="flag" key="target_done" value="false" />
+        <when source="flag" key="assigned_approacher" value="true" />
+        <when source="flag" key="relay_role" value="false" />
+      </leaf>
+      <leaf id="ORBIT_POINT" template="ORBIT_POINT" semantic-type="NAVIGATION" intent="orbit_point" recommendation="0">
+        <when source="flag" key="ready" value="true" />
+        <when source="flag" key="relay_role" value="false" />
+        <when source="flag" key="reserve_required" value="true" />
+      </leaf>
+      <leaf id="COVER_SEARCH" template="COVER_SEARCH" semantic-type="NAVIGATION" intent="cover_search" recommendation="0">
+        <when source="flag" key="ready" value="true" />
+        <when source="flag" key="relay_role" value="false" />
+        <when source="flag" key="target_done" value="false" />
+        <when source="flag" key="target_known" value="false" />
+      </leaf>
+    </composite>
+    <composite id="SENSING_BEHAVIORS" policy="RANKED">
+      <leaf id="SEARCH_AREA" template="SEARCH_AREA" semantic-type="SENSING" intent="search_area" recommendation="0">
+        <when source="flag" key="sense_due" value="true" />
+      </leaf>
+    </composite>
+    <composite id="COMMUNICATION_BEHAVIORS" policy="RANKED">
+      <leaf id="REPORT_STATUS" template="REPORT_STATUS" semantic-type="COMMUNICATION" intent="report_status" recommendation="0">
+        <when source="flag" key="status_due" value="true" />
+      </leaf>
+    </composite>
+    <composite id="COORDINATION_BEHAVIORS" policy="RANKED">
+      <leaf id="ASSIGN_AREA" template="ASSIGN_AREA" semantic-type="COORDINATION" intent="assign_area" recommendation="0">
+        <when source="flag" key="initial_assignment" value="true" />
+      </leaf>
+      <leaf id="ASSIGN_TASK_TARGET" template="ASSIGN_TASK_TARGET" semantic-type="COORDINATION" intent="assign_task_target" recommendation="0">
+        <when source="flag" key="target_found" value="true" />
+      </leaf>
+      <leaf id="ASSIGN_ROLE" template="ASSIGN_ROLE" semantic-type="COORDINATION" intent="assign_role" recommendation="0">
+        <when source="flag" key="relay_review_due" value="true" />
+      </leaf>
+      <leaf id="REASSIGN_TASK" template="REASSIGN_TASK" semantic-type="COORDINATION" intent="reassign_task" recommendation="0">
+        <when source="flag" key="member_lost" value="true" />
+      </leaf>
+    </composite>
+  </behaviors>
+  <behavior-relations>
+    <relation type="PREEMPTS" from="AVOID_COLLISION" to="RELAY_ORBIT" resource="MOBILITY" />
+    <relation type="PREEMPTS" from="AVOID_COLLISION" to="APPROACH_TARGET" resource="MOBILITY" />
+    <relation type="PREEMPTS" from="AVOID_COLLISION" to="ORBIT_POINT" resource="MOBILITY" />
+    <relation type="PREEMPTS" from="AVOID_COLLISION" to="COVER_SEARCH" resource="MOBILITY" />
+    <relation type="PARALLEL_WITH" from="COVER_SEARCH" to="REPORT_STATUS" />
+  </behavior-relations>
+  <actions>
+    <action id="AVOID_COLLISION" order="0" semantic-type="NAVIGATION" afsim-type="AVOID_COLLISION" capability="scene-adapter" base-priority="100" valid-for="1.1">
+      <resource id="MOBILITY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="RELAY_ORBIT" order="1" semantic-type="NAVIGATION" afsim-type="RELAY_ORBIT" capability="scene-adapter" base-priority="80" valid-for="1.1">
+      <resource id="MOBILITY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="APPROACH_TARGET" order="2" semantic-type="NAVIGATION" afsim-type="APPROACH_TARGET" capability="scene-adapter" base-priority="70" valid-for="1.1">
+      <resource id="MOBILITY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="ORBIT_POINT" order="3" semantic-type="NAVIGATION" afsim-type="ORBIT_POINT" capability="scene-adapter" base-priority="60" valid-for="1.1">
+      <resource id="MOBILITY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="COVER_SEARCH" order="4" semantic-type="NAVIGATION" afsim-type="COVER_SEARCH" capability="scene-adapter" base-priority="10" valid-for="1.1">
+      <resource id="MOBILITY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="SEARCH_AREA" order="5" semantic-type="SENSING" afsim-type="SEARCH_AREA" capability="scene-adapter" base-priority="30" valid-for="1.1">
+      <resource id="SENSING" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="REPORT_STATUS" order="6" semantic-type="COMMUNICATION" afsim-type="REPORT_STATUS" capability="scene-adapter" base-priority="10" valid-for="1.1">
+      <resource id="COMMUNICATION" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="ASSIGN_AREA" order="7" semantic-type="COORDINATION" afsim-type="ASSIGN_AREA" capability="scene-adapter" base-priority="40" valid-for="1.1">
+      <resource id="COORDINATION" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="ASSIGN_TASK_TARGET" order="8" semantic-type="COORDINATION" afsim-type="ASSIGN_TASK_TARGET" capability="scene-adapter" base-priority="50" valid-for="1.1">
+      <resource id="COORDINATION" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="ASSIGN_ROLE" order="9" semantic-type="COORDINATION" afsim-type="ASSIGN_ROLE" capability="scene-adapter" base-priority="40" valid-for="1.1">
+      <resource id="COORDINATION" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="REASSIGN_TASK" order="10" semantic-type="COORDINATION" afsim-type="REASSIGN_TASK" capability="scene-adapter" base-priority="70" valid-for="1.1">
+      <resource id="COORDINATION" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="HOLD_SAFE" semantic-type="NAVIGATION" afsim-type="HOLD_SAFE" capability="safe-hold" base-priority="0" valid-for="1">
+      <resource id="MOBILITY" mode="EXCLUSIVE" amount="1" />
+    </action>
+  </actions>
+</ubf-model>

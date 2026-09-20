@@ -1,0 +1,1222 @@
+simulation_name "FSM Search Approach 20 UAVs"
+random_seed 20260916
+event_pipe
+   file replay.aer
+   use_preset full
+   entity_state_maximum_interval 1 sec
+end_event_pipe
+
+script_variables
+   global FileIO gData = FileIO();
+   global FileIO gEvents = FileIO();
+   global FileIO gMessages = FileIO();
+   global Array<string> gNames = Array<string>();
+   global Array<WsfGeoPoint> gTargets = Array<WsfGeoPoint>();
+   global Array<WsfGeoPoint> gRisks = Array<WsfGeoPoint>();
+   global Array<int> gTask = Array<int>();
+   global Array<int> gLoad = Array<int>();
+   global Array<int> gRelaySlot = Array<int>();
+   global Array<int> gVisits = Array<int>();
+   global Array<bool> gInside = Array<bool>();
+   global Array<bool> gAlive = Array<bool>();
+   global Array<bool> gDetected = Array<bool>();
+   global Array<bool> gDone = Array<bool>();
+   global Array<bool> gWarned = Array<bool>();
+   global Array<double> gRolls = Array<double>();
+   global Array<double> gLat = Array<double>();
+   global Array<double> gLon = Array<double>();
+   global Array<double> gAlt = Array<double>();
+   global Array<double> gHoldUntil = Array<double>();
+   global Array<string> gState = Array<string>();
+   global Array<int> gBuffer = Array<int>();
+   global WsfGeoPoint gBase = WsfGeoPoint.Construct(35.0,-117.0,150.0);
+   global bool gFinished = false;
+   global bool gStarted = false;
+end_script_variables
+
+script void Event(string agent, string kind, string detail)
+   gEvents.Writeln(write_str(TIME_NOW,",",agent,",",kind,",",detail));
+   writeln("EVENT|",TIME_NOW,"|",agent,"|",kind,"|",detail);
+end_script
+
+script void Change(int i, string state)
+   if (gState[i] != state) { Event(gNames[i],"STATE",write_str(gState[i],"->",state)); gState[i]=state; }
+end_script
+
+script int IndexOf(string name)
+   for(int i=0;i<20;i=i+1) { if(gNames[i]==name) { return i; } }
+   return -1;
+end_script
+
+script string NextHop(WsfPlatform p)
+   double db=p.GroundRangeTo(gBase);
+   if(db<=40000) { return "BASE"; }
+   double best=db-500.0;
+   string next="";
+   for(int j=0;j<20;j=j+1)
+   {
+      if(gAlive[j] && gRelaySlot[j]>0)
+      {
+         WsfPlatform q=WsfSimulation.FindPlatform(gNames[j]);
+         double qb=q.GroundRangeTo(gBase);
+         if(p.SlantRangeTo(q)<=40000 && qb<best) { next=gNames[j]; best=qb; }
+      }
+   }
+   return next;
+end_script
+
+script void Receive(WsfPlatform p, WsfMessage message)
+   if(message.Type()!="FSM_STATUS") { return; }
+   gMessages.Writeln(write_str(TIME_NOW,",",message.SubType(),",",p.Name(),",RECEIVED"));
+   if(p.Name()=="BASE") { return; }
+   string next=NextHop(p);
+   if(next!="")
+   {
+      p.Comm("status_link").SendMessage(message,next,"status_link");
+      gMessages.Writeln(write_str(TIME_NOW,",",message.SubType(),",",p.Name(),",FORWARDED_TO_",next));
+   }
+end_script
+
+script void SendStatus(int i)
+   WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+   string next=NextHop(p);
+   if(next=="")
+   {
+      if(gBuffer[i]==0) { Event(gNames[i],"STORE_FORWARD_DATA","no-geometric-path"); }
+      gBuffer[i]=gBuffer[i]+1;
+      return;
+   }
+   WsfMessage message=WsfMessage();
+   message.SetType("FSM_STATUS");
+   message.SetSubType(write_str(gNames[i],"_",TIME_NOW));
+   message.SetSizeInBytes(64);
+   p.Comm("status_link").SendMessage(message,next,"status_link");
+   gMessages.Writeln(write_str(TIME_NOW,",",message.SubType(),",",gNames[i],",SENT_TO_",next));
+   if(gBuffer[i]>0) { Event(gNames[i],"LINK_RECOVERED",write_str("pending-status-updates=",gBuffer[i])); gBuffer[i]=0; }
+end_script
+
+script void Guide(int i, WsfGeoPoint point)
+   WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+   p.Unpause();
+   p.GoToLocation(point);
+   p.TurnToHeading(p.TrueBearingTo(point));
+   p.GoToAltitude(150.0);
+   p.GoToSpeed(50.0);
+end_script
+
+script WsfGeoPoint SearchPoint(int i)
+   int t=gTask[i];
+   WsfGeoPoint point=WsfGeoPoint.Construct(gTargets[t].Latitude(),gTargets[t].Longitude(),150.0);
+   WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+   if(p.GroundRangeTo(point)>12000)
+   {
+      double spacing=150.0;
+      for(int z=0;z<3;z=z+1){if(gWarned[i*3+z]){spacing=600.0;}}
+      double offset=(Math.Mod(i,5)-2)*spacing;
+      if(offset>=0){point.Extrapolate(90.0,offset);}else{point.Extrapolate(270.0,-offset);}
+   }
+   return point;
+end_script
+
+script void AssignInitial()
+   for(int i=0;i<20;i=i+1)
+   {
+      WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+      double best=1.0e30; int chosen=0;
+      for(int j=0;j<3;j=j+1)
+      {
+         double score=p.GroundRangeTo(gTargets[j])+100000.0*gLoad[j];
+         if(score<best) { best=score; chosen=j; }
+      }
+      gTask[i]=chosen; gLoad[chosen]=gLoad[chosen]+1;
+      Event(gNames[i],"REQUEST_TASK","initial");
+      Event(gNames[i],"ASSIGN_TASK_TARGET",write_str("T",chosen+1));
+      Event(gNames[i],"ASSIGN_AREA",write_str("search-sector=T",chosen+1));
+      Event(gNames[i],"ACCEPT_TASK",write_str("T",chosen+1));
+      Change(i,"SEARCH"); Guide(i,gTargets[chosen]);
+   }
+   for(int j=0;j<3;j=j+1) { Event("GROUP","SPLIT_GROUP",write_str("T",j+1," size=",gLoad[j])); }
+   gStarted=true;
+end_script
+
+script void Reassign(int lost)
+   int task=gTask[lost];
+   if(gDone[task]) { return; }
+   int chosen=-1; double best=1.0e30;
+   for(int k=0;k<20;k=k+1)
+   {
+      if(gAlive[k] && gRelaySlot[k]==0 && gTask[k]!=task && gLoad[gTask[k]]>2)
+      {
+         WsfPlatform p=WsfSimulation.FindPlatform(gNames[k]);
+         double d=p.GroundRangeTo(gTargets[task]);
+         if(d<best) { chosen=k; best=d; }
+      }
+   }
+   if(chosen>=0)
+   {
+      gLoad[gTask[chosen]]=gLoad[gTask[chosen]]-1;
+      gTask[chosen]=task; gLoad[task]=gLoad[task]+1;
+      gDetected[chosen]=false;
+      Event(gNames[chosen],"REASSIGN_TASK",write_str("replaces=",gNames[lost]," target=T",task+1));
+      Change(chosen,"REASSIGNED_SEARCH"); Guide(chosen,gTargets[task]);
+   }
+end_script
+
+script void CheckRisk(int i)
+   WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+   for(int z=0;z<3;z=z+1)
+   {
+      int ix=i*3+z;
+      double range=p.GroundRangeTo(gRisks[z]);
+      if(range<9000 && !gWarned[ix])
+      {
+         gWarned[ix]=true;
+         Event(gNames[i],"THREAT_WARNING",write_str("R",z+1));
+         Event(gNames[i],"CHANGE_FORMATION","risk-crossing-spacing");
+         gHoldUntil[i]=TIME_NOW+3.0;
+      }
+      bool inside=range<=7000;
+      if(inside && !gInside[ix])
+      {
+         int visit=gVisits[ix];
+         double roll=RANDOM.Uniform();
+         if(visit<10) { roll=gRolls[ix*10+visit]; }
+         gVisits[ix]=visit+1;
+         Event(gNames[i],"RISK_ENTRY",write_str("R",z+1," visit=",visit+1," u=",roll," p=0.1"));
+         if(roll<0.1)
+         {
+            gLat[i]=p.Latitude();gLon[i]=p.Longitude();gAlt[i]=p.Altitude();
+            Event(gNames[i],"DESTROYED",write_str("R",z+1));
+            Change(i,"DEAD");gAlive[i]=false;gLoad[gTask[i]]=gLoad[gTask[i]]-1;
+            p.SetDamageFactor(1.0);WsfSimulation.DeletePlatform(gNames[i]);
+            Event("CONTROLLER","EMERGENCY_REPORT",write_str("lost=",gNames[i]));
+            Reassign(i);return;
+         }
+      }
+      gInside[ix]=inside;
+   }
+end_script
+
+script void EnsureRelays()
+   for(int t=0;t<3;t=t+1)
+   {
+      if(gDone[t]) { continue; }
+      double front=0;
+      for(int i=0;i<20;i=i+1)
+      {
+         if(gAlive[i] && gTask[i]==t && gRelaySlot[i]==0)
+         { double d=WsfSimulation.FindPlatform(gNames[i]).GroundRangeTo(gBase); if(d>front){front=d;} }
+      }
+      for(int slot=1;slot<=3;slot=slot+1)
+      {
+         if(front>slot*28000+5000)
+         {
+            bool exists=false;
+            for(int k=0;k<20;k=k+1) { if(gAlive[k] && gTask[k]==t && gRelaySlot[k]==slot) {exists=true;} }
+            if(!exists)
+            {
+               WsfGeoPoint point=WsfGeoPoint.Construct(35.0,-117.0,150.0);
+               point.Extrapolate(WsfSimulation.FindPlatform("BASE").TrueBearingTo(gTargets[t]),slot*28000);
+               int selected=-1;double best=1.0e30;int available=0;
+               for(int k=0;k<20;k=k+1)
+               {
+                  if(gAlive[k] && gTask[k]==t && gRelaySlot[k]==0)
+                  {available=available+1;double d=WsfSimulation.FindPlatform(gNames[k]).GroundRangeTo(point);if(d<best){best=d;selected=k;}}
+               }
+               if(selected>=0 && available>1)
+               {gRelaySlot[selected]=slot;Change(selected,"RELAY_TRANSIT");Event(gNames[selected],"ASSIGN_ROLE",write_str("relay-slot=",slot));}
+            }
+         }
+      }
+   }
+end_script
+
+script void LogAll()
+   for(int i=0;i<20;i=i+1)
+   {
+      double speed=0;double heading=0;int tracks=0;double range=-1;string target="UNASSIGNED";
+      if(gAlive[i])
+      {
+         WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+         gLat[i]=p.Latitude();gLon[i]=p.Longitude();gAlt[i]=p.Altitude();
+         speed=p.Speed();heading=p.Heading();tracks=p.MasterTrackList().Count();
+         if(gStarted){range=p.SlantRangeTo(gTargets[gTask[i]]);target=write_str("T",gTask[i]+1);}
+      }
+      gData.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",gNames[i],",",gAlive[i],",",gState[i],",",target,",",Format.Fixed(gLat[i],10),",",Format.Fixed(gLon[i],10),",",Format.Fixed(gAlt[i],3),",",Format.Fixed(speed,4),",",Format.Fixed(heading,4),",",tracks,",",Format.Fixed(range,4),",",gDetected[i],",",gRelaySlot[i]));
+   }
+end_script
+
+platform_type FSM_UAV WSF_PLATFORM
+   spatial_domain air
+   side blue
+   icon fighter
+   mover WSF_AIR_MOVER
+      update_interval 0.1 sec
+   end_mover
+   sensor search_sensor WSF_GEOMETRIC_SENSOR
+      on
+      azimuth_field_of_view -180 deg 180 deg
+      elevation_field_of_view -90 deg 90 deg
+      maximum_range 10 km
+      frame_time 0.5 sec
+      reports_location
+      reports_type
+      reports_range
+      track_quality 1.0
+      ignore_same_side
+      internal_link tracks
+   end_sensor
+   processor tracks WSF_TRACK_PROCESSOR
+      purge_interval 10 sec
+   end_processor
+   comm status_link WSF_COMM_TRANSCEIVER
+      network_name mission-network
+      on
+      transfer_rate 1 mbits/sec
+      internal_link messages
+   end_comm
+   processor messages WSF_SCRIPT_PROCESSOR
+      on_message
+         type FSM_STATUS
+         script
+            Receive(PLATFORM,MESSAGE);
+         end_script
+      end_on_message
+   end_processor
+end_platform_type
+platform_type OBJECTIVE WSF_PLATFORM
+   spatial_domain land
+   side red
+   icon target
+end_platform_type
+platform BASE WSF_PLATFORM
+   side blue
+   icon command_post
+   position 35.0n 117.0w altitude 150 m
+   add comm status_link WSF_COMM_TRANSCEIVER
+      network_name mission-network
+      on
+      transfer_rate 1 mbits/sec
+      internal_link messages
+   end_comm
+   add processor messages WSF_SCRIPT_PROCESSOR
+      on_message
+         type FSM_STATUS
+         script
+            Receive(PLATFORM,MESSAGE);
+         end_script
+      end_on_message
+   end_processor
+end_platform
+
+platform UAV_01 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0000000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ position 35.0100000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_02 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0000000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ position 35.0100000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_03 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0000000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ position 35.0100000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_04 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0000000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ position 35.0100000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_05 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0000000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ position 35.0100000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_06 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0045000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ position 35.0145000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_07 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0045000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ position 35.0145000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_08 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0045000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ position 35.0145000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_09 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0045000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ position 35.0145000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_10 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0045000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ position 35.0145000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_11 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0090000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ position 35.0190000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_12 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0090000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ position 35.0190000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_13 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0090000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ position 35.0190000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_14 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0090000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ position 35.0190000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_15 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0090000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ position 35.0190000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_16 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0135000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ position 35.0235000000n 117.0120000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_17 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0135000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ position 35.0235000000n 117.0060000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_18 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0135000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ position 35.0235000000n 117.0000000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_19 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0135000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ position 35.0235000000n 116.9940000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform UAV_20 FSM_UAV
+ heading 0 deg
+ route
+ position 35.0135000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ position 35.0235000000n 116.9880000000w altitude 150 m speed 50 m/sec
+ end_route
+end_platform
+
+platform T1 OBJECTIVE
+ position 35.5000000000n 117.2755450258w altitude 0 m
+end_platform
+
+platform T2 OBJECTIVE
+ position 35.5000000000n 116.7244549742w altitude 0 m
+end_platform
+
+platform T3 OBJECTIVE
+ position 35.8905811313n 117.0000000000w altitude 0 m
+end_platform
+
+zone R1
+ position 35.2500000000n 117.1377725129w
+ circular
+ maximum_radius 7 km
+ line_color 255 70 45
+ fill_color 255 70 45 45
+end_zone
+
+zone R2
+ position 35.2500000000n 116.8622274871w
+ circular
+ maximum_radius 7 km
+ line_color 255 70 45
+ fill_color 255 70 45 45
+end_zone
+
+zone R3
+ position 35.5500000000n 117.0000000000w
+ circular
+ maximum_radius 7 km
+ line_color 255 70 45
+ fill_color 255 70 45 45
+end_zone
+
+on_initialize
+ WsfSimulation.SetEndTime(120.0);
+ gData.Open("trajectory.csv","out");gEvents.Open("events.csv","out");gMessages.Open("messages.csv","out");
+ gData.Writeln("time_s,agent,alive,state,target,latitude,longitude,altitude_m,speed_mps,heading_deg,track_count,target_slant_range_m,detected,relay_slot");
+ gEvents.Writeln("time_s,agent,event,detail");gMessages.Writeln("time_s,message_id,platform,event");
+ gTargets.PushBack(WsfGeoPoint.Construct(35.5000000000,-117.2755450258,0));gDone.PushBack(false);gLoad.PushBack(0);
+ gTargets.PushBack(WsfGeoPoint.Construct(35.5000000000,-116.7244549742,0));gDone.PushBack(false);gLoad.PushBack(0);
+ gTargets.PushBack(WsfGeoPoint.Construct(35.8905811313,-117.0000000000,0));gDone.PushBack(false);gLoad.PushBack(0);
+ gRisks.PushBack(WsfGeoPoint.Construct(35.2500000000,-117.1377725129,0));
+ gRisks.PushBack(WsfGeoPoint.Construct(35.2500000000,-116.8622274871,0));
+ gRisks.PushBack(WsfGeoPoint.Construct(35.5500000000,-117.0000000000,0));
+ gNames.PushBack("UAV_01");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0000000000);gLon.PushBack(-117.0120000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_02");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0000000000);gLon.PushBack(-117.0060000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_03");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0000000000);gLon.PushBack(-117.0000000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_04");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0000000000);gLon.PushBack(-116.9940000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_05");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0000000000);gLon.PushBack(-116.9880000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_06");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0045000000);gLon.PushBack(-117.0120000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_07");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0045000000);gLon.PushBack(-117.0060000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_08");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0045000000);gLon.PushBack(-117.0000000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_09");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0045000000);gLon.PushBack(-116.9940000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_10");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0045000000);gLon.PushBack(-116.9880000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_11");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0090000000);gLon.PushBack(-117.0120000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_12");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0090000000);gLon.PushBack(-117.0060000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_13");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0090000000);gLon.PushBack(-117.0000000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_14");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0090000000);gLon.PushBack(-116.9940000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_15");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0090000000);gLon.PushBack(-116.9880000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_16");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0135000000);gLon.PushBack(-117.0120000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_17");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0135000000);gLon.PushBack(-117.0060000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_18");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0135000000);gLon.PushBack(-117.0000000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_19");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0135000000);gLon.PushBack(-116.9940000000);gAlt.PushBack(150);
+ gNames.PushBack("UAV_20");gTask.PushBack(0);gRelaySlot.PushBack(0);gAlive.PushBack(true);gDetected.PushBack(false);gState.PushBack("INITIAL");gBuffer.PushBack(0);gHoldUntil.PushBack(0);gLat.PushBack(35.0135000000);gLon.PushBack(-116.9880000000);gAlt.PushBack(150);
+ for(int k=0;k<60;k=k+1){gVisits.PushBack(0);gInside.PushBack(false);gWarned.PushBack(false);}
+ gRolls.PushBack(0.662494190357304);
+ gRolls.PushBack(0.682525592911857);
+ gRolls.PushBack(0.942045637661019);
+ gRolls.PushBack(0.870151420262659);
+ gRolls.PushBack(0.108540887903638);
+ gRolls.PushBack(0.504451798209788);
+ gRolls.PushBack(0.866302749231094);
+ gRolls.PushBack(0.589937220796480);
+ gRolls.PushBack(0.661876831748007);
+ gRolls.PushBack(0.603093851364610);
+ gRolls.PushBack(0.735131096553835);
+ gRolls.PushBack(0.612582680098030);
+ gRolls.PushBack(0.243083627883865);
+ gRolls.PushBack(0.173076692490145);
+ gRolls.PushBack(0.268837791238222);
+ gRolls.PushBack(0.638476337889803);
+ gRolls.PushBack(0.797961118905664);
+ gRolls.PushBack(0.636853623516136);
+ gRolls.PushBack(0.530582873642183);
+ gRolls.PushBack(0.405083223577504);
+ gRolls.PushBack(0.127897037179242);
+ gRolls.PushBack(0.484566696332510);
+ gRolls.PushBack(0.805315083187461);
+ gRolls.PushBack(0.182239628022448);
+ gRolls.PushBack(0.476421482465862);
+ gRolls.PushBack(0.596755156667444);
+ gRolls.PushBack(0.680109087596653);
+ gRolls.PushBack(0.896172342547693);
+ gRolls.PushBack(0.479142793938250);
+ gRolls.PushBack(0.030454008726681);
+ gRolls.PushBack(0.075594156584485);
+ gRolls.PushBack(0.048472794630958);
+ gRolls.PushBack(0.024759537339721);
+ gRolls.PushBack(0.324347779074805);
+ gRolls.PushBack(0.947800051250654);
+ gRolls.PushBack(0.259515266173510);
+ gRolls.PushBack(0.903132979630516);
+ gRolls.PushBack(0.998708613586622);
+ gRolls.PushBack(0.446964998050886);
+ gRolls.PushBack(0.587225588436486);
+ gRolls.PushBack(0.702235654906344);
+ gRolls.PushBack(0.612800450001454);
+ gRolls.PushBack(0.053523613141501);
+ gRolls.PushBack(0.576370199187528);
+ gRolls.PushBack(0.215740392210826);
+ gRolls.PushBack(0.581074338360582);
+ gRolls.PushBack(0.896163121827254);
+ gRolls.PushBack(0.017727826218543);
+ gRolls.PushBack(0.094321914579341);
+ gRolls.PushBack(0.340699678418562);
+ gRolls.PushBack(0.222106998190240);
+ gRolls.PushBack(0.117669602190748);
+ gRolls.PushBack(0.166575681270790);
+ gRolls.PushBack(0.664989100142264);
+ gRolls.PushBack(0.849798112508228);
+ gRolls.PushBack(0.845592460656841);
+ gRolls.PushBack(0.995408609574207);
+ gRolls.PushBack(0.057338702333664);
+ gRolls.PushBack(0.377276822443656);
+ gRolls.PushBack(0.385413850614245);
+ gRolls.PushBack(0.544196767631429);
+ gRolls.PushBack(0.747554950025856);
+ gRolls.PushBack(0.447654533663440);
+ gRolls.PushBack(0.197290334399031);
+ gRolls.PushBack(0.384673536943272);
+ gRolls.PushBack(0.653301028403122);
+ gRolls.PushBack(0.629502340820595);
+ gRolls.PushBack(0.460543557604958);
+ gRolls.PushBack(0.474055241142936);
+ gRolls.PushBack(0.179323198485278);
+ gRolls.PushBack(0.969090685966110);
+ gRolls.PushBack(0.703958892668654);
+ gRolls.PushBack(0.624980792592282);
+ gRolls.PushBack(0.114708554351117);
+ gRolls.PushBack(0.485362732401817);
+ gRolls.PushBack(0.872886821533992);
+ gRolls.PushBack(0.264912513958213);
+ gRolls.PushBack(0.860265517227744);
+ gRolls.PushBack(0.328263443872711);
+ gRolls.PushBack(0.941911054123806);
+ gRolls.PushBack(0.942185340985853);
+ gRolls.PushBack(0.722428923378640);
+ gRolls.PushBack(0.178039223753425);
+ gRolls.PushBack(0.116272977577829);
+ gRolls.PushBack(0.988601091467793);
+ gRolls.PushBack(0.575067385854992);
+ gRolls.PushBack(0.134994017186722);
+ gRolls.PushBack(0.452136710709985);
+ gRolls.PushBack(0.515203958330481);
+ gRolls.PushBack(0.309320827234130);
+ gRolls.PushBack(0.850166459913700);
+ gRolls.PushBack(0.396720487497383);
+ gRolls.PushBack(0.818629119683910);
+ gRolls.PushBack(0.468506910528627);
+ gRolls.PushBack(0.393317813277017);
+ gRolls.PushBack(0.714034337421577);
+ gRolls.PushBack(0.740581259149573);
+ gRolls.PushBack(0.872950520450838);
+ gRolls.PushBack(0.732511968070539);
+ gRolls.PushBack(0.944172659284566);
+ gRolls.PushBack(0.048112823816194);
+ gRolls.PushBack(0.726851848912529);
+ gRolls.PushBack(0.352465424977388);
+ gRolls.PushBack(0.440703281391669);
+ gRolls.PushBack(0.243133082922593);
+ gRolls.PushBack(0.237765531826705);
+ gRolls.PushBack(0.778105197342183);
+ gRolls.PushBack(0.015368581784428);
+ gRolls.PushBack(0.690382017348415);
+ gRolls.PushBack(0.230154075452243);
+ gRolls.PushBack(0.096519337098617);
+ gRolls.PushBack(0.104897207865334);
+ gRolls.PushBack(0.515052602841368);
+ gRolls.PushBack(0.406605413180613);
+ gRolls.PushBack(0.668148830054109);
+ gRolls.PushBack(0.032264257506416);
+ gRolls.PushBack(0.781746127295372);
+ gRolls.PushBack(0.756232330864278);
+ gRolls.PushBack(0.637181068664767);
+ gRolls.PushBack(0.779669636070381);
+ gRolls.PushBack(0.891494626567272);
+ gRolls.PushBack(0.009160549225195);
+ gRolls.PushBack(0.096756015902745);
+ gRolls.PushBack(0.627353002624761);
+ gRolls.PushBack(0.461619241478270);
+ gRolls.PushBack(0.401228170669696);
+ gRolls.PushBack(0.796904091702255);
+ gRolls.PushBack(0.906387345990787);
+ gRolls.PushBack(0.921208947905538);
+ gRolls.PushBack(0.482159776787436);
+ gRolls.PushBack(0.241000474972919);
+ gRolls.PushBack(0.436206901230474);
+ gRolls.PushBack(0.622790680865470);
+ gRolls.PushBack(0.692769564507145);
+ gRolls.PushBack(0.957337669800780);
+ gRolls.PushBack(0.021691089132411);
+ gRolls.PushBack(0.468441878070196);
+ gRolls.PushBack(0.845961558572220);
+ gRolls.PushBack(0.416888413676324);
+ gRolls.PushBack(0.135994069763818);
+ gRolls.PushBack(0.361537442547084);
+ gRolls.PushBack(0.911633928450369);
+ gRolls.PushBack(0.408581700098223);
+ gRolls.PushBack(0.123171376206137);
+ gRolls.PushBack(0.679740855368432);
+ gRolls.PushBack(0.404984307783771);
+ gRolls.PushBack(0.088558196725020);
+ gRolls.PushBack(0.748283125978734);
+ gRolls.PushBack(0.324840966445110);
+ gRolls.PushBack(0.377812564005097);
+ gRolls.PushBack(0.619703933053609);
+ gRolls.PushBack(0.552869233353838);
+ gRolls.PushBack(0.655640629635460);
+ gRolls.PushBack(0.040837675421896);
+ gRolls.PushBack(0.723401024506540);
+ gRolls.PushBack(0.194090015923999);
+ gRolls.PushBack(0.596261165089804);
+ gRolls.PushBack(0.115069847027709);
+ gRolls.PushBack(0.098824966758442);
+ gRolls.PushBack(0.649133418514887);
+ gRolls.PushBack(0.946110751755862);
+ gRolls.PushBack(0.457855423409086);
+ gRolls.PushBack(0.322934082953560);
+ gRolls.PushBack(0.500246112532543);
+ gRolls.PushBack(0.156816607047369);
+ gRolls.PushBack(0.421201853098209);
+ gRolls.PushBack(0.372413022526472);
+ gRolls.PushBack(0.562712801119516);
+ gRolls.PushBack(0.282941796048927);
+ gRolls.PushBack(0.601999785956009);
+ gRolls.PushBack(0.140943356668756);
+ gRolls.PushBack(0.697600460640542);
+ gRolls.PushBack(0.259212482749807);
+ gRolls.PushBack(0.482192409543351);
+ gRolls.PushBack(0.207360481517658);
+ gRolls.PushBack(0.964756356714262);
+ gRolls.PushBack(0.372752091379510);
+ gRolls.PushBack(0.732124428247527);
+ gRolls.PushBack(0.956908603674876);
+ gRolls.PushBack(0.093519173425117);
+ gRolls.PushBack(0.742001558970231);
+ gRolls.PushBack(0.081099680769484);
+ gRolls.PushBack(0.004437112073900);
+ gRolls.PushBack(0.455139571131604);
+ gRolls.PushBack(0.216711642677570);
+ gRolls.PushBack(0.754058328541232);
+ gRolls.PushBack(0.992995803334148);
+ gRolls.PushBack(0.327822747992843);
+ gRolls.PushBack(0.471550594014578);
+ gRolls.PushBack(0.877258189198259);
+ gRolls.PushBack(0.970588680178440);
+ gRolls.PushBack(0.105268665276567);
+ gRolls.PushBack(0.092980060952388);
+ gRolls.PushBack(0.594540488858519);
+ gRolls.PushBack(0.823545893135999);
+ gRolls.PushBack(0.607356558291594);
+ gRolls.PushBack(0.836288284419787);
+ gRolls.PushBack(0.537030371824140);
+ gRolls.PushBack(0.044398370365787);
+ gRolls.PushBack(0.243392616180684);
+ gRolls.PushBack(0.029225803256403);
+ gRolls.PushBack(0.638235856613864);
+ gRolls.PushBack(0.484592186125515);
+ gRolls.PushBack(0.075507085644725);
+ gRolls.PushBack(0.883005913008245);
+ gRolls.PushBack(0.454573886477945);
+ gRolls.PushBack(0.452721417165755);
+ gRolls.PushBack(0.895717637984707);
+ gRolls.PushBack(0.191360972563177);
+ gRolls.PushBack(0.047907968169623);
+ gRolls.PushBack(0.291962681793572);
+ gRolls.PushBack(0.991006958042041);
+ gRolls.PushBack(0.481121658300885);
+ gRolls.PushBack(0.023027289326009);
+ gRolls.PushBack(0.181465911393005);
+ gRolls.PushBack(0.148629982356998);
+ gRolls.PushBack(0.093494657551131);
+ gRolls.PushBack(0.801433288558383);
+ gRolls.PushBack(0.872772094315514);
+ gRolls.PushBack(0.308937245876780);
+ gRolls.PushBack(0.490159949111020);
+ gRolls.PushBack(0.121485612634590);
+ gRolls.PushBack(0.333291426479677);
+ gRolls.PushBack(0.074418168671033);
+ gRolls.PushBack(0.802937099513402);
+ gRolls.PushBack(0.824626177071049);
+ gRolls.PushBack(0.012566471915266);
+ gRolls.PushBack(0.682531239408628);
+ gRolls.PushBack(0.846993034512647);
+ gRolls.PushBack(0.436191342210258);
+ gRolls.PushBack(0.980693744051071);
+ gRolls.PushBack(0.169666045536725);
+ gRolls.PushBack(0.354417947455295);
+ gRolls.PushBack(0.805911746769390);
+ gRolls.PushBack(0.778567139955113);
+ gRolls.PushBack(0.631585981785827);
+ gRolls.PushBack(0.771521333290433);
+ gRolls.PushBack(0.388322305006007);
+ gRolls.PushBack(0.542918246190671);
+ gRolls.PushBack(0.654587947057621);
+ gRolls.PushBack(0.629620066503923);
+ gRolls.PushBack(0.399800769660260);
+ gRolls.PushBack(0.210825075766057);
+ gRolls.PushBack(0.091970392287699);
+ gRolls.PushBack(0.747729223264965);
+ gRolls.PushBack(0.038336518545599);
+ gRolls.PushBack(0.428812095891865);
+ gRolls.PushBack(0.557478335077393);
+ gRolls.PushBack(0.592160831155432);
+ gRolls.PushBack(0.055984958138868);
+ gRolls.PushBack(0.391822792439505);
+ gRolls.PushBack(0.164305516833910);
+ gRolls.PushBack(0.790222710899473);
+ gRolls.PushBack(0.797717342247167);
+ gRolls.PushBack(0.870681088036350);
+ gRolls.PushBack(0.306630698026790);
+ gRolls.PushBack(0.226737482742374);
+ gRolls.PushBack(0.091994103571110);
+ gRolls.PushBack(0.656569199584367);
+ gRolls.PushBack(0.806508419593981);
+ gRolls.PushBack(0.101573297525671);
+ gRolls.PushBack(0.603325611447428);
+ gRolls.PushBack(0.914090949332549);
+ gRolls.PushBack(0.722716966584074);
+ gRolls.PushBack(0.923958333796666);
+ gRolls.PushBack(0.673025941294638);
+ gRolls.PushBack(0.274485113433887);
+ gRolls.PushBack(0.829146969815701);
+ gRolls.PushBack(0.795722962029866);
+ gRolls.PushBack(0.255327781009990);
+ gRolls.PushBack(0.720115618707515);
+ gRolls.PushBack(0.186440258515023);
+ gRolls.PushBack(0.239244613098502);
+ gRolls.PushBack(0.356785388581426);
+ gRolls.PushBack(0.340033180269549);
+ gRolls.PushBack(0.071612295064956);
+ gRolls.PushBack(0.262471817583932);
+ gRolls.PushBack(0.461619276167953);
+ gRolls.PushBack(0.913645766523073);
+ gRolls.PushBack(0.775140188461192);
+ gRolls.PushBack(0.103053690416957);
+ gRolls.PushBack(0.123259736802898);
+ gRolls.PushBack(0.112669419332699);
+ gRolls.PushBack(0.231270265673506);
+ gRolls.PushBack(0.169809377328850);
+ gRolls.PushBack(0.495831677178326);
+ gRolls.PushBack(0.496903183727525);
+ gRolls.PushBack(0.355241747978562);
+ gRolls.PushBack(0.375850815396013);
+ gRolls.PushBack(0.188208498648652);
+ gRolls.PushBack(0.765302505761792);
+ gRolls.PushBack(0.819415633109555);
+ gRolls.PushBack(0.697537224916802);
+ gRolls.PushBack(0.710354380185494);
+ gRolls.PushBack(0.859988384345793);
+ gRolls.PushBack(0.433085352500427);
+ gRolls.PushBack(0.473845573866701);
+ gRolls.PushBack(0.351278490511955);
+ gRolls.PushBack(0.510893112933376);
+ gRolls.PushBack(0.458014832553302);
+ gRolls.PushBack(0.888829217579338);
+ gRolls.PushBack(0.295545786182571);
+ gRolls.PushBack(0.667699231533030);
+ gRolls.PushBack(0.696642637802655);
+ gRolls.PushBack(0.333959322049846);
+ gRolls.PushBack(0.938045157824020);
+ gRolls.PushBack(0.576714134000209);
+ gRolls.PushBack(0.848837219349090);
+ gRolls.PushBack(0.190257880753191);
+ gRolls.PushBack(0.395775015426963);
+ gRolls.PushBack(0.819252918072775);
+ gRolls.PushBack(0.018559397580229);
+ gRolls.PushBack(0.344194180239102);
+ gRolls.PushBack(0.335815358923001);
+ gRolls.PushBack(0.107286886149715);
+ gRolls.PushBack(0.835005587510621);
+ gRolls.PushBack(0.807633072839121);
+ gRolls.PushBack(0.519342610306911);
+ gRolls.PushBack(0.409415049658665);
+ gRolls.PushBack(0.952581980827742);
+ gRolls.PushBack(0.701031445043286);
+ gRolls.PushBack(0.832431743991693);
+ gRolls.PushBack(0.582149135228474);
+ gRolls.PushBack(0.880806844704441);
+ gRolls.PushBack(0.369501821206856);
+ gRolls.PushBack(0.589210222439937);
+ gRolls.PushBack(0.641506603319409);
+ gRolls.PushBack(0.592808825825203);
+ gRolls.PushBack(0.203812781245098);
+ gRolls.PushBack(0.066888013553544);
+ gRolls.PushBack(0.494685142041718);
+ gRolls.PushBack(0.742874921489812);
+ gRolls.PushBack(0.957587984707559);
+ gRolls.PushBack(0.710870478688285);
+ gRolls.PushBack(0.363105750709556);
+ gRolls.PushBack(0.042278406336989);
+ gRolls.PushBack(0.609026282117792);
+ gRolls.PushBack(0.860979091706068);
+ gRolls.PushBack(0.436591489567835);
+ gRolls.PushBack(0.119019729348355);
+ gRolls.PushBack(0.331934407349140);
+ gRolls.PushBack(0.909986104664980);
+ gRolls.PushBack(0.387344986149496);
+ gRolls.PushBack(0.594514265168355);
+ gRolls.PushBack(0.174109141734899);
+ gRolls.PushBack(0.293140668527413);
+ gRolls.PushBack(0.119216217619235);
+ gRolls.PushBack(0.703270145932127);
+ gRolls.PushBack(0.416377373039910);
+ gRolls.PushBack(0.448186961201078);
+ gRolls.PushBack(0.802217845115626);
+ gRolls.PushBack(0.696068250045173);
+ gRolls.PushBack(0.054312527000676);
+ gRolls.PushBack(0.831561562788031);
+ gRolls.PushBack(0.929931014342347);
+ gRolls.PushBack(0.318659465030455);
+ gRolls.PushBack(0.836513798629088);
+ gRolls.PushBack(0.715359068058648);
+ gRolls.PushBack(0.206052409050397);
+ gRolls.PushBack(0.341318459282500);
+ gRolls.PushBack(0.271376031678683);
+ gRolls.PushBack(0.979270832656463);
+ gRolls.PushBack(0.227166514685181);
+ gRolls.PushBack(0.742651262051928);
+ gRolls.PushBack(0.342686577277824);
+ gRolls.PushBack(0.389097476503117);
+ gRolls.PushBack(0.120190800251625);
+ gRolls.PushBack(0.082960966115643);
+ gRolls.PushBack(0.745201420484882);
+ gRolls.PushBack(0.741583438029487);
+ gRolls.PushBack(0.902804317023493);
+ gRolls.PushBack(0.949365633318402);
+ gRolls.PushBack(0.711783457494086);
+ gRolls.PushBack(0.139693220824962);
+ gRolls.PushBack(0.792547481290000);
+ gRolls.PushBack(0.879458102409249);
+ gRolls.PushBack(0.101631308879493);
+ gRolls.PushBack(0.168964304623374);
+ gRolls.PushBack(0.731562877416625);
+ gRolls.PushBack(0.656078133967780);
+ gRolls.PushBack(0.263997956782159);
+ gRolls.PushBack(0.693103556946788);
+ gRolls.PushBack(0.263223437350482);
+ gRolls.PushBack(0.677893933898329);
+ gRolls.PushBack(0.214971288135168);
+ gRolls.PushBack(0.237283972343632);
+ gRolls.PushBack(0.579540850705702);
+ gRolls.PushBack(0.736742763827341);
+ gRolls.PushBack(0.929658932212618);
+ gRolls.PushBack(0.222432245415536);
+ gRolls.PushBack(0.028795201954102);
+ gRolls.PushBack(0.297610588658824);
+ gRolls.PushBack(0.258681766872437);
+ gRolls.PushBack(0.049495237609334);
+ gRolls.PushBack(0.013837737616965);
+ gRolls.PushBack(0.452686526622979);
+ gRolls.PushBack(0.656574788840746);
+ gRolls.PushBack(0.728032354718555);
+ gRolls.PushBack(0.401283724054934);
+ gRolls.PushBack(0.959783189950502);
+ gRolls.PushBack(0.306829990895895);
+ gRolls.PushBack(0.145076494431851);
+ gRolls.PushBack(0.897138455125759);
+ gRolls.PushBack(0.745199695824948);
+ gRolls.PushBack(0.555325806459781);
+ gRolls.PushBack(0.088142929524465);
+ gRolls.PushBack(0.734584602932640);
+ gRolls.PushBack(0.660370639952083);
+ gRolls.PushBack(0.249081922815579);
+ gRolls.PushBack(0.446216491084179);
+ gRolls.PushBack(0.297579823811261);
+ gRolls.PushBack(0.384753643182927);
+ gRolls.PushBack(0.930945032218666);
+ gRolls.PushBack(0.291899759351728);
+ gRolls.PushBack(0.039153352232128);
+ gRolls.PushBack(0.547565440636600);
+ gRolls.PushBack(0.941160722805097);
+ gRolls.PushBack(0.262892089888615);
+ gRolls.PushBack(0.685917752203723);
+ gRolls.PushBack(0.055349490513307);
+ gRolls.PushBack(0.643561554676265);
+ gRolls.PushBack(0.655930298591852);
+ gRolls.PushBack(0.439095261004185);
+ gRolls.PushBack(0.382361302721340);
+ gRolls.PushBack(0.566015252617830);
+ gRolls.PushBack(0.529991109464213);
+ gRolls.PushBack(0.183158170934452);
+ gRolls.PushBack(0.312065094924855);
+ gRolls.PushBack(0.457868235515859);
+ gRolls.PushBack(0.501091224439488);
+ gRolls.PushBack(0.396568557653529);
+ gRolls.PushBack(0.723487096541034);
+ gRolls.PushBack(0.687592557032273);
+ gRolls.PushBack(0.126691866495132);
+ gRolls.PushBack(0.650788920834223);
+ gRolls.PushBack(0.438128148058936);
+ gRolls.PushBack(0.889538503922624);
+ gRolls.PushBack(0.211749135988949);
+ gRolls.PushBack(0.962362701897185);
+ gRolls.PushBack(0.108304148949218);
+ gRolls.PushBack(0.491057408094338);
+ gRolls.PushBack(0.975785344290900);
+ gRolls.PushBack(0.815675170222684);
+ gRolls.PushBack(0.132241305939396);
+ gRolls.PushBack(0.939195251417279);
+ gRolls.PushBack(0.964853113134734);
+ gRolls.PushBack(0.682852965999338);
+ gRolls.PushBack(0.109845270873182);
+ gRolls.PushBack(0.816233741464290);
+ gRolls.PushBack(0.797253550435888);
+ gRolls.PushBack(0.799866976526334);
+ gRolls.PushBack(0.891354357214081);
+ gRolls.PushBack(0.436277942506177);
+ gRolls.PushBack(0.820629433597849);
+ gRolls.PushBack(0.676722491542880);
+ gRolls.PushBack(0.916737584778554);
+ gRolls.PushBack(0.371153325250742);
+ gRolls.PushBack(0.556883373174000);
+ gRolls.PushBack(0.661332841609126);
+ gRolls.PushBack(0.513687233550074);
+ gRolls.PushBack(0.656617862841517);
+ gRolls.PushBack(0.522318183688683);
+ gRolls.PushBack(0.358513375123325);
+ gRolls.PushBack(0.664682021040492);
+ gRolls.PushBack(0.757083710030057);
+ gRolls.PushBack(0.218845571326897);
+ gRolls.PushBack(0.924421016843203);
+ gRolls.PushBack(0.762764015415715);
+ gRolls.PushBack(0.167586452104408);
+ gRolls.PushBack(0.371339200104229);
+ gRolls.PushBack(0.510584487968804);
+ gRolls.PushBack(0.351480525301551);
+ gRolls.PushBack(0.709323032313292);
+ gRolls.PushBack(0.014362292714596);
+ gRolls.PushBack(0.087853348878046);
+ gRolls.PushBack(0.810552899656726);
+ gRolls.PushBack(0.459417625676392);
+ gRolls.PushBack(0.956014249686917);
+ gRolls.PushBack(0.338564222720364);
+ gRolls.PushBack(0.715821588176713);
+ gRolls.PushBack(0.109603510962463);
+ gRolls.PushBack(0.877822792069185);
+ gRolls.PushBack(0.676197011655960);
+ gRolls.PushBack(0.585495153685253);
+ gRolls.PushBack(0.234881541566070);
+ gRolls.PushBack(0.767994586738548);
+ gRolls.PushBack(0.281023879365977);
+ gRolls.PushBack(0.619516858419355);
+ gRolls.PushBack(0.831212833092970);
+ gRolls.PushBack(0.243144869427847);
+ gRolls.PushBack(0.640635509340146);
+ gRolls.PushBack(0.564319359575759);
+ gRolls.PushBack(0.005970190114627);
+ gRolls.PushBack(0.624352915792110);
+ gRolls.PushBack(0.712264558011528);
+ gRolls.PushBack(0.107372683143822);
+ gRolls.PushBack(0.035159490892487);
+ gRolls.PushBack(0.593596953507229);
+ gRolls.PushBack(0.034539997264118);
+ gRolls.PushBack(0.274037707070674);
+ gRolls.PushBack(0.847845139714533);
+ gRolls.PushBack(0.653695143146080);
+ gRolls.PushBack(0.207047179749372);
+ gRolls.PushBack(0.038142259867938);
+ gRolls.PushBack(0.390359194018405);
+ gRolls.PushBack(0.080062372060485);
+ gRolls.PushBack(0.545719973455406);
+ gRolls.PushBack(0.185151050494534);
+ gRolls.PushBack(0.134907078786086);
+ gRolls.PushBack(0.289948845629608);
+ gRolls.PushBack(0.432608340504699);
+ gRolls.PushBack(0.541314520561735);
+ gRolls.PushBack(0.728232721748443);
+ gRolls.PushBack(0.327198977798091);
+ gRolls.PushBack(0.244290995122410);
+ gRolls.PushBack(0.829926283128236);
+ gRolls.PushBack(0.005550208627539);
+ gRolls.PushBack(0.818624890409927);
+ gRolls.PushBack(0.532358478420845);
+ gRolls.PushBack(0.821014266509447);
+ gRolls.PushBack(0.595817559249047);
+ gRolls.PushBack(0.575515876242304);
+ gRolls.PushBack(0.245951299423427);
+ gRolls.PushBack(0.596680462295557);
+ gRolls.PushBack(0.888663863055117);
+ gRolls.PushBack(0.615186767721463);
+ gRolls.PushBack(0.772405506903085);
+ gRolls.PushBack(0.801802459881650);
+ gRolls.PushBack(0.478068488200343);
+ gRolls.PushBack(0.351876554003651);
+ gRolls.PushBack(0.828775724385217);
+ gRolls.PushBack(0.209332710181222);
+ gRolls.PushBack(0.539768507695724);
+ gRolls.PushBack(0.508137786602840);
+ gRolls.PushBack(0.822113288417674);
+ gRolls.PushBack(0.355639062956481);
+ gRolls.PushBack(0.508826282082925);
+ gRolls.PushBack(0.302994992443617);
+ gRolls.PushBack(0.984068095598228);
+ gRolls.PushBack(0.438874263305759);
+ gRolls.PushBack(0.566642593420722);
+ gRolls.PushBack(0.714366523784143);
+ gRolls.PushBack(0.525045620944606);
+ gRolls.PushBack(0.938687822678745);
+ gRolls.PushBack(0.970417811199406);
+ gRolls.PushBack(0.988541648781833);
+ gRolls.PushBack(0.325255431069767);
+ gRolls.PushBack(0.639657294285063);
+ gRolls.PushBack(0.490249346475589);
+ gRolls.PushBack(0.132994331041079);
+ gRolls.PushBack(0.719078004280587);
+ gRolls.PushBack(0.027060171321703);
+ gRolls.PushBack(0.659961663944794);
+ gRolls.PushBack(0.616001431503420);
+ gRolls.PushBack(0.480583671274833);
+ gRolls.PushBack(0.021289751268132);
+ gRolls.PushBack(0.679935901611379);
+ gRolls.PushBack(0.285672557144981);
+ gRolls.PushBack(0.291217384111895);
+ gRolls.PushBack(0.177780726787678);
+ gRolls.PushBack(0.183206511426265);
+ gRolls.PushBack(0.945026010500031);
+ gRolls.PushBack(0.079333689362166);
+ gRolls.PushBack(0.860715005598803);
+ gRolls.PushBack(0.466832085468353);
+ gRolls.PushBack(0.210461190857494);
+ gRolls.PushBack(0.847211574606422);
+ gRolls.PushBack(0.450560614014261);
+ gRolls.PushBack(0.742180871793331);
+ gRolls.PushBack(0.172756055005470);
+ gRolls.PushBack(0.970664359024054);
+ gRolls.PushBack(0.127623594316000);
+ gRolls.PushBack(0.850407345132702);
+ gRolls.PushBack(0.750591013522982);
+ gRolls.PushBack(0.219762536316284);
+ gRolls.PushBack(0.145754941972591);
+ gRolls.PushBack(0.385019075718888);
+ gRolls.PushBack(0.322272127151768);
+ gRolls.PushBack(0.284392332228308);
+ gRolls.PushBack(0.411498672283594);
+ gRolls.PushBack(0.959599829291463);
+ gRolls.PushBack(0.597537736402298);
+ gRolls.PushBack(0.761125810495623);
+ gRolls.PushBack(0.354896623112546);
+ gRolls.PushBack(0.546414420759764);
+ gRolls.PushBack(0.399510186194280);
+ gRolls.PushBack(0.220755762320269);
+ gRolls.PushBack(0.753537851873956);
+ gRolls.PushBack(0.532043962007653);
+ gRolls.PushBack(0.972338757165860);
+ gRolls.PushBack(0.688532142312965);
+ gRolls.PushBack(0.188058740695527);
+ gRolls.PushBack(0.266226373405393);
+ gRolls.PushBack(0.571443363298375);
+ gRolls.PushBack(0.517130142170776);
+ gRolls.PushBack(0.834129319781979);
+ gRolls.PushBack(0.936936700877212);
+ gRolls.PushBack(0.385183987960294);
+ gRolls.PushBack(0.585418258725051);
+ gRolls.PushBack(0.029434332138171);
+ WsfDraw draw=WsfDraw();draw.SetLineSize(2);draw.SetTextSize(12);
+ draw.SetColor(1.0,0.4,0.15);draw.BeginPolyline();
+    for(int b=0;b<=360;b=b+5){WsfGeoPoint v=WsfGeoPoint.Construct(35.25,-117.13777251289395,2000);v.Extrapolate(b,7000);draw.VertexLLA(v.Latitude(),v.Longitude(),2000);}
+    draw.End();draw.BeginText("R1: 10%");draw.VertexLLA(35.25,-117.13777251289395,2000);draw.End();
+ draw.SetColor(1.0,0.4,0.15);draw.BeginPolyline();
+    for(int b=0;b<=360;b=b+5){WsfGeoPoint v=WsfGeoPoint.Construct(35.25,-116.86222748710605,2000);v.Extrapolate(b,7000);draw.VertexLLA(v.Latitude(),v.Longitude(),2000);}
+    draw.End();draw.BeginText("R2: 10%");draw.VertexLLA(35.25,-116.86222748710605,2000);draw.End();
+ draw.SetColor(1.0,0.4,0.15);draw.BeginPolyline();
+    for(int b=0;b<=360;b=b+5){WsfGeoPoint v=WsfGeoPoint.Construct(35.55,-117,2000);v.Extrapolate(b,7000);draw.VertexLLA(v.Latitude(),v.Longitude(),2000);}
+    draw.End();draw.BeginText("R3: 10%");draw.VertexLLA(35.55,-117,2000);draw.End();
+ draw.SetColor(0.9,0.65,0.1);draw.BeginText("T1");draw.VertexLLA(35.5,-117.27554502578789,2000);draw.End();
+ draw.SetColor(0.9,0.65,0.1);draw.BeginText("T2");draw.VertexLLA(35.5,-116.72445497421211,2000);draw.End();
+ draw.SetColor(0.9,0.65,0.1);draw.BeginText("T3");draw.VertexLLA(35.8905811312969,-117,2000);draw.End();
+end_on_initialize
+execute at_time 0.000001 sec absolute
+ LogAll();
+end_execute
+execute at_time 0.1 sec absolute
+ AssignInitial();
+end_execute
+
+execute at_interval_of 1 sec
+   if(gFinished) { return; }
+   WsfSimulation.SetEndTime(TIME_NOW+120.0);
+   if(!gStarted) { return; }
+   for(int i=0;i<20;i=i+1) { if(gAlive[i]) {CheckRisk(i);} }
+   EnsureRelays();
+   int alive=0;
+   for(int i=0;i<20;i=i+1)
+   {
+      if(!gAlive[i]) { continue; }
+      alive=alive+1;
+      WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+      int t=gTask[i];
+      if(gHoldUntil[i]>TIME_NOW)
+      {Change(i,"RISK_HOLD");p.Pause(gHoldUntil[i]);continue;}
+      if(gRelaySlot[i]>0)
+      {
+         WsfGeoPoint point=WsfGeoPoint.Construct(35,-117,150);
+         point.Extrapolate(WsfSimulation.FindPlatform("BASE").TrueBearingTo(gTargets[t]),gRelaySlot[i]*28000);
+         if(p.GroundRangeTo(point)<200)
+         {if(gState[i]!="RELAY"){Event(gNames[i],"RELAY_DATA","station-established");}Change(i,"RELAY");p.Pause(TIME_NOW+10);}
+         else {Change(i,"RELAY_TRANSIT");Guide(i,point);}
+      }
+      else if(gDone[t]) {Change(i,"COMPLETE_HOLD");p.Pause(TIME_NOW+10);}
+      else
+      {
+         bool found=false;
+         foreach(WsfTrack track in p.MasterTrackList())
+         {
+            if(track.IsValid() && track.TargetName()==write_str("T",t+1))
+            {
+               found=true;
+               if(!gDetected[i])
+               {
+                  Event(gNames[i],"DETECT_TARGET",track.TargetName());
+                  Event(gNames[i],"IDENTIFY_TARGET",write_str(track.TargetName()," type=",track.TargetType()));
+                  Event(gNames[i],"SHARE_TARGET_INFO",track.TargetName());gDetected[i]=true;
+               }
+            }
+         }
+         if(found)
+         {
+            Change(i,"APPROACH");
+            if(p.SlantRangeTo(gTargets[t])<=200)
+            {
+               gDone[t]=true;Change(i,"TARGET_COMPLETE");p.Pause(TIME_NOW+10);
+               Event(gNames[i],"TARGET_COMPLETE",write_str("T",t+1," slant_m=",p.SlantRangeTo(gTargets[t])));
+            }
+            else {Guide(i,gTargets[t]);}
+         }
+         else {if(gState[i]!="REASSIGNED_SEARCH"){Change(i,"SEARCH");}Guide(i,SearchPoint(i));}
+      }
+      if(Math.Fmod(TIME_NOW,10.0)<1.0) {SendStatus(i);}
+   }
+   LogAll();
+   int completed=0;for(int j=0;j<3;j=j+1){if(gDone[j]){completed=completed+1;}}
+   if(completed==3 || alive==0)
+   {
+      gFinished=true;Event("MISSION","FINISHED",write_str("targets=",completed," alive=",alive));
+      gData.Close();gEvents.Close();gMessages.Close();WsfSimulation.Terminate();
+   }
+end_execute

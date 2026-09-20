@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ubf-model version="2">
+  <behaviors>
+    <composite id="ROUTE_POLICY" policy="RANKED">
+      <leaf id="BALANCED" template="BALANCED" semantic-type="NAVIGATION" intent="balanced" recommendation="0">
+        <when source="flag" key="choose" value="true" />
+      </leaf>
+      <leaf id="SHORT" template="SHORT" semantic-type="NAVIGATION" intent="short" recommendation="0">
+        <when source="flag" key="choose" value="true" />
+      </leaf>
+      <leaf id="CAUTIOUS" template="CAUTIOUS" semantic-type="NAVIGATION" intent="cautious" recommendation="0">
+        <when source="flag" key="choose" value="true" />
+      </leaf>
+    </composite>
+  </behaviors>
+  <actions>
+    <action id="BALANCED" order="0" semantic-type="NAVIGATION" afsim-type="BALANCED" capability="scene-adapter" base-priority="10" valid-for="100000">
+      <resource id="ROUTE_POLICY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="SHORT" order="1" semantic-type="NAVIGATION" afsim-type="SHORT" capability="scene-adapter" base-priority="10" valid-for="100000">
+      <resource id="ROUTE_POLICY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="CAUTIOUS" order="2" semantic-type="NAVIGATION" afsim-type="CAUTIOUS" capability="scene-adapter" base-priority="10" valid-for="100000">
+      <resource id="ROUTE_POLICY" mode="EXCLUSIVE" amount="1" />
+    </action>
+    <action id="HOLD_SAFE" semantic-type="NAVIGATION" afsim-type="HOLD_SAFE" capability="safe-hold" base-priority="0" valid-for="1">
+      <resource id="ROUTE_POLICY" mode="EXCLUSIVE" amount="1" />
+    </action>
+  </actions>
+</ubf-model>

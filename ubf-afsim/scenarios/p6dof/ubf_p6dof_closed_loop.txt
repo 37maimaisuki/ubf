@@ -1,0 +1,88 @@
+simulation_name "UBF P6DOF Closed Loop"
+end_time 40 sec
+
+include_once ../../../afsim-2.9.0-win64/swdev/src/wsf_plugins/wsf_p6dof/test_mission/p6dof_types/environment/p6dof_environment.txt
+include_once ../../../afsim-uav-model/p6dof/uav_object.txt
+
+platform_type UBF_P6DOF_UAV WSF_PLATFORM
+   spatial_domain air
+   category uav
+
+   mover WSF_P6DOF_MOVER
+      p6dof_object_type GENERIC-UAV-25KG
+      update_interval 0.01 sec
+      p6dof_position 34.0 -117.0
+      p6dof_alt 2000 m
+      p6dof_ned_heading 90 deg
+      p6dof_ned_pitch 1.59 deg
+      p6dof_ned_roll 0 deg
+      p6dof_set_velocity_ned_fps 0.0 98.4252 0.0
+   end_mover
+
+   sensor search_sensor WSF_GEOMETRIC_SENSOR
+      off
+      reports_location
+      frame_time 1 sec
+      elevation_field_of_view -45 deg 45 deg
+      azimuth_field_of_view -180 deg 180 deg
+      maximum_range 10 km
+   end_sensor
+
+   comm status_link WSF_COMM_TRANSCEIVER
+      off
+      transfer_rate 1 mbits/sec
+   end_comm
+
+   processor ubf WSF_UBF_PROCESSOR
+      update_interval 1 sec
+      ubf_model_file ../../config/ubf_model.xml
+      ubf_goal SEARCH_ZONE
+      ubf_task ROUTE_SEARCH
+      ubf_route 34.02 -116.98 2000 m 30 m/sec
+      ubf_collision_distance 500 m
+      ubf_avoidance_turn 20
+      ubf_search_target search-zone-1
+      ubf_report_target control-node
+      ubf_scan_azimuth 45
+      ubf_report_interval 1 sec
+   end_processor
+end_platform_type
+
+platform uav-1 UBF_P6DOF_UAV
+   side blue
+end_platform
+
+platform obstacle WSF_PLATFORM
+   side red
+   position 34.0n 116.996w altitude 2000 m
+end_platform
+
+platform control-node WSF_PLATFORM
+   side blue
+   position 35.0n 117.0w altitude 0 m
+   add comm status_link WSF_COMM_TRANSCEIVER
+      on
+      transfer_rate 1 mbits/sec
+   end_comm
+end_platform
+
+execute at_time 2 sec absolute
+   WsfSimulation.DeletePlatform("obstacle");
+end_execute
+
+execute at_time 39.9 sec absolute
+   WsfPlatform uav = WsfSimulation.FindPlatform("uav-1");
+   double headingChange = MATH.Fabs(uav.Heading() - 90.0);
+   double altitudeError = MATH.Fabs(uav.Altitude() - 2000.0);
+   double speedError = MATH.Fabs(uav.Speed() - 30.0);
+   if ((headingChange >= 5.0) && (altitudeError <= 100.0) && (speedError <= 5.0))
+   {
+      writeln("-PASS- UBF P6DOF closed loop: heading=", uav.Heading(),
+              " altitude=", uav.Altitude(), " speed=", uav.Speed());
+   }
+   else
+   {
+      writeln("-FAIL- UBF P6DOF closed loop: heading=", uav.Heading(),
+              " altitude=", uav.Altitude(), " speed=", uav.Speed());
+   }
+end_execute

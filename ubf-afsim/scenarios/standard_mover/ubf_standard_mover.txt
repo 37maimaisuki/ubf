@@ -1,0 +1,76 @@
+simulation_name "UBF Standard Mover Integration"
+end_time 12 sec
+
+platform_type UBF_STANDARD_UAV WSF_PLATFORM
+   spatial_domain air
+   category uav
+
+   mover WSF_AIR_MOVER
+      operational
+      update_interval 0.1 sec
+   end_mover
+
+   sensor search_sensor WSF_GEOMETRIC_SENSOR
+      off
+      reports_location
+      frame_time 1 sec
+      elevation_field_of_view -45 deg 45 deg
+      azimuth_field_of_view -180 deg 180 deg
+      maximum_range 10 km
+   end_sensor
+
+   comm status_link WSF_COMM_TRANSCEIVER
+      off
+      transfer_rate 1 mbits/sec
+   end_comm
+
+   processor ubf WSF_UBF_PROCESSOR
+      update_interval 1 sec
+      ubf_model_file ../../config/ubf_model.xml
+      ubf_goal SEARCH_ZONE
+      ubf_task ROUTE_SEARCH
+      ubf_route 34.0 -116.98 2000 m 30 m/sec
+      ubf_collision_distance 500 m
+      ubf_search_target search-zone-1
+      ubf_report_target control-node
+      ubf_scan_azimuth 45
+      ubf_report_interval 1 sec
+   end_processor
+end_platform_type
+
+platform uav-1 UBF_STANDARD_UAV
+   side blue
+   heading 90 deg
+   route
+      position 34.0n 117.0w altitude 2000 m speed 30 m/sec
+      position 34.0n 116.98w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+platform control-node WSF_PLATFORM
+   side blue
+   position 35.0n 117.0w altitude 0 m
+   add comm status_link WSF_COMM_TRANSCEIVER
+      on
+      transfer_rate 1 mbits/sec
+   end_comm
+end_platform
+
+# A stationary environmental obstacle; proximity is read by the cognition adapter.
+platform obstacle WSF_PLATFORM
+   side red
+   position 34.0n 116.995w altitude 2000 m
+end_platform
+
+execute at_time 11.9 sec absolute
+   WsfPlatform uav = WsfSimulation.FindPlatform("uav-1");
+   if (uav.Speed() > 1.0)
+   {
+      writeln("-PASS- UBF standard-mover integration: speed=", uav.Speed(),
+              " altitude=", uav.Altitude(), " heading=", uav.Heading());
+   }
+   else
+   {
+      writeln("-FAIL- UBF standard-mover integration: platform did not move");
+   }
+end_execute

@@ -1,0 +1,78 @@
+# Deliberately small subsonic aerodynamic model.
+# Reference geometry: S=1.6 m^2, b=3.2 m, c=0.5 m.
+aero_data
+   wing_chord_ft  1.64042
+   wing_span_ft  10.49869
+   wing_area_sqft 17.22226
+
+   cL_alpha_beta_mach_table
+      file data/cLift.txt
+   end_cL_alpha_beta_mach_table
+   cd_alpha_beta_mach_table
+      file data/cDrag.txt
+   end_cd_alpha_beta_mach_table
+   cy_alpha_beta_mach_table
+      file data/cSide.txt
+   end_cy_alpha_beta_mach_table
+   cm_alpha_beta_mach_table
+      file data/cPitch.txt
+   end_cm_alpha_beta_mach_table
+   cn_alpha_beta_mach_table
+      file data/cYaw.txt
+   end_cn_alpha_beta_mach_table
+   cl_alpha_beta_mach_table
+      file data/cRoll.txt
+   end_cl_alpha_beta_mach_table
+
+   # Minimal rate damping. These are provisional engineering coefficients,
+   # isolated here so later aerodynamic calibration does not affect UBF.
+   clp_mach_table
+      0.0  -0.45
+      0.5  -0.45
+   end_clp_mach_table
+   cmq_mach_table
+      0.0  -3.0
+      0.5  -3.0
+   end_cmq_mach_table
+   cnr_mach_table
+      0.0  -0.25
+      0.5  -0.25
+   end_cnr_mach_table
+end_aero_data
+
+# Minimal control effectiveness for the FA-LGT control plumbing reused by
+# this generic UAV. Only the three moments required by the autopilot are added.
+aero_component
+   type Aileron_Right
+   cl_angle_alpha_beta_table
+      file data/aileron_right_roll.txt
+   end_cl_angle_alpha_beta_table
+end_aero_component
+
+aero_component
+   type Aileron_Left
+   cl_angle_alpha_beta_table
+      file data/aileron_left_roll.txt
+   end_cl_angle_alpha_beta_table
+end_aero_component
+
+aero_component
+   type Horizontal_Stab_Right
+   cm_angle_alpha_mach_table
+      file data/elevator_pitch.txt
+   end_cm_angle_alpha_mach_table
+end_aero_component
+
+aero_component
+   type Horizontal_Stab_Left
+   cm_angle_alpha_mach_table
+      file data/elevator_pitch.txt
+   end_cm_angle_alpha_mach_table
+end_aero_component
+
+aero_component
+   type Vertical_Tail
+   cn_angle_beta_mach_table
+      file data/rudder_yaw.txt
+   end_cn_angle_beta_mach_table
+end_aero_component

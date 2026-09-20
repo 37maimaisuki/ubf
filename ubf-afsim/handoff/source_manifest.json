@@ -1,0 +1,117 @@
+{
+  "generated_at_utc": "2026-09-08T06:07:43.315297+00:00",
+  "files": [
+    {
+      "path": "config/ubf_model.xml",
+      "sha256": "c24bc7b1a58889e30cfd04a04e3efa322c973b501cdc825960a0fdba279b2b23"
+    },
+    {
+      "path": "plugin/WsfUbfProcessor.cpp",
+      "sha256": "a08364f17276cf928ae660ab146e092fe5ff89a9a13763ca6867de6558cb2a02"
+    },
+    {
+      "path": "plugin/WsfUbfProcessor.hpp",
+      "sha256": "c17fbc2d89e28b0ce11153368786c030b0a1ee55cf86481fe9f54eb52bc1a751"
+    },
+    {
+      "path": "src/ubf_core.cpp",
+      "sha256": "b21f008ea4c2676505d62c6db4b17ab2ed4a5251591d3eb0cf82247213e01db1"
+    },
+    {
+      "path": "src/ubf_core.hpp",
+      "sha256": "d8afd0db98107b1926655050f7e36e968932dc37562fe3e3c5b0356f38287718"
+    },
+    {
+      "path": "src/self_test.cpp",
+      "sha256": "c541409716e31af85753353a135436ca3e2190ba657d98646e2afc2e8b57fc92"
+    },
+    {
+      "path": "build_core.cmd",
+      "sha256": "fd9e7ae01531afbe7067c6d215c5454794a4367b1174b6c2e18a5544ac45dec7"
+    },
+    {
+      "path": "build_plugin.cmd",
+      "sha256": "f8331f7c8bd882374101d2dda50ae1955e0e8e4055bf64ca05f6728b47e0ffab"
+    },
+    {
+      "path": "run_tests.ps1",
+      "sha256": "0c73c47f09c9bde04efc3c21ad9f8948e7f286d131d68e39db8079eeae24b7b4"
+    }
+  ],
+  "counts": {
+    "composites": 6,
+    "leaves": 41,
+    "actions": 42,
+    "relations": 20
+  },
+  "capture_fields": {
+    "flag": [
+      "buffered_data_pending",
+      "collision_threat",
+      "communication_available",
+      "detection_required",
+      "effect_observation_required",
+      "hold_requested",
+      "identification_required",
+      "in_search_area",
+      "payload_lock_required",
+      "payload_prepare_required",
+      "payload_release_authorized",
+      "return_home_required",
+      "role_assignment_required",
+      "route_available",
+      "sensor_available",
+      "task_assignment_required",
+      "task_reassignment_required",
+      "tracking_required"
+    ],
+    "value": [
+      "avoid_heading",
+      "cache_duration",
+      "desired_altitude",
+      "desired_speed",
+      "detection_range",
+      "home_altitude",
+      "home_latitude",
+      "home_longitude",
+      "identification_confidence",
+      "lock_timeout",
+      "observation_interval",
+      "payload_prepare_time",
+      "release_delay",
+      "report_interval",
+      "return_speed",
+      "route_latitude",
+      "route_longitude",
+      "scan_azimuth",
+      "track_interval"
+    ],
+    "attribute": [
+      "detected_target",
+      "group_target",
+      "home_target",
+      "learning_target_action",
+      "payload_target",
+      "report_target",
+      "search_target",
+      "tracked_target"
+    ]
+  },
+  "execute_types": [
+    "ASSIGN_ROLE",
+    "ASSIGN_TASK_TARGET",
+    "AVOID_COLLISION",
+    "CACHE_DATA",
+    "DETECT_TARGET",
+    "GO_TO_WAYPOINT",
+    "HOLD_SAFE",
+    "IDENTIFY_TARGET",
+    "LOCK_PAYLOAD_TARGET",
+    "PREPARE_PAYLOAD",
+    "REASSIGN_TASK",
+    "RELEASE_PAYLOAD",
+    "REPORT_STATUS",
+    "SCAN_AREA",
+    "TRACK_TARGET"
+  ]
+}

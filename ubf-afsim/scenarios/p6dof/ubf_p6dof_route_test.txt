@@ -1,0 +1,53 @@
+simulation_name "UBF P6DOF Route Control Test"
+end_time 40 sec
+
+include_once ../../../afsim-2.9.0-win64/swdev/src/wsf_plugins/wsf_p6dof/test_mission/p6dof_types/environment/p6dof_environment.txt
+include_once ../../../afsim-uav-model/p6dof/uav_object.txt
+
+platform_type UBF_P6DOF_UAV WSF_PLATFORM
+   spatial_domain air
+   category uav
+
+   mover WSF_P6DOF_MOVER
+      p6dof_object_type GENERIC-UAV-25KG
+      update_interval 0.01 sec
+      p6dof_position 34.0 -117.0
+      p6dof_alt 2000 m
+      p6dof_ned_heading 90 deg
+      p6dof_ned_pitch 1.59 deg
+      p6dof_ned_roll 0 deg
+      p6dof_set_velocity_ned_fps 0.0 98.4252 0.0
+   end_mover
+
+   processor ubf WSF_UBF_PROCESSOR
+      update_interval 1 sec
+      ubf_model_file ../../config/ubf_model.xml
+      ubf_goal SEARCH_ZONE
+      ubf_task ROUTE_SEARCH
+      ubf_route 34.01 -116.99 2000 m 30 m/sec
+      ubf_collision_distance 100 m
+      ubf_search_enabled false
+      ubf_communication_enabled false
+   end_processor
+end_platform_type
+
+platform uav-1 UBF_P6DOF_UAV
+   side blue
+end_platform
+
+execute at_time 39.9 sec absolute
+   WsfPlatform uav = WsfSimulation.FindPlatform("uav-1");
+   double headingChange = MATH.Fabs(uav.Heading() - 90.0);
+   double altitudeError = MATH.Fabs(uav.Altitude() - 2000.0);
+   double speedError = MATH.Fabs(uav.Speed() - 30.0);
+   if ((headingChange >= 5.0) && (altitudeError <= 100.0) && (speedError <= 5.0))
+   {
+      writeln("-PASS- UBF P6DOF route control: heading=", uav.Heading(),
+              " altitude=", uav.Altitude(), " speed=", uav.Speed());
+   }
+   else
+   {
+      writeln("-FAIL- UBF P6DOF route control: heading=", uav.Heading(),
+              " altitude=", uav.Altitude(), " speed=", uav.Speed());
+   }
+end_execute

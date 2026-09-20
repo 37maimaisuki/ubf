@@ -1,0 +1,422 @@
+# Native FSM, shared motion primitives, and auditable controller state.
+script_variables
+ global FileIO gData=FileIO();
+ global FileIO gEvents=FileIO();
+ global FileIO gMessages=FileIO();
+ global FileIO gPlans=FileIO();
+ global FileIO gCoverage=FileIO();
+ global Array<string> gNames=Array<string>();
+ global Array<string> gState=Array<string>();
+ global Array<string> gNavTag=Array<string>();
+ global Array<int> gTask=Array<int>();
+ global Array<int> gLoad=Array<int>();
+ global Array<int> gRole=Array<int>();
+ global Array<int> gCell=Array<int>();
+ global Array<int> gOwner=Array<int>();
+ global Array<int> gNext=Array<int>();
+ global Array<int> gApproacher=Array<int>();
+ global Array<int> gBuffer=Array<int>();
+ global Array<int> gVisits=Array<int>();
+ global Array<int> gAvoid=Array<int>();
+ global Array<int> gGridArea=Array<int>();
+ global Array<bool> gSeen=Array<bool>();
+ global Array<bool> gAlive=Array<bool>();
+ global Array<bool> gDone=Array<bool>();
+ global Array<bool> gFound=Array<bool>();
+ global Array<bool> gInside=Array<bool>();
+ global Array<bool> gOrbit=Array<bool>();
+ global Array<double> gLat=Array<double>();
+ global Array<double> gLon=Array<double>();
+ global Array<double> gTrailLat=Array<double>();
+ global Array<double> gTrailLon=Array<double>();
+ global Array<double> gPlanTime=Array<double>();
+ global Array<double> gRadius=Array<double>();
+ global Array<double> gRolls=Array<double>();
+ global Array<WsfGeoPoint> gObstacles=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gRisks=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gAreas=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gSearch=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gCellLo=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gCellHi=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gKnown=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gNavGoal=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gRelayCenter=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gHoldCenter=Array<WsfGeoPoint>();
+ global Array<WsfGeoPoint> gGrid=Array<WsfGeoPoint>();
+ global WsfGeoPoint gBase=WsfGeoPoint.Construct(35,-117,150);
+ global bool gStarted=false;
+ global bool gFinished=false;
+end_script_variables
+
+script void Event(string agent,string event,string detail)
+ gEvents.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",agent,",",event,",",detail));
+ writeln("EVENT|",TIME_NOW,"|",agent,"|",event,"|",detail);
+end_script
+
+script void Change(int i,string state)
+ if(gState[i]!=state){Event(gNames[i],"STATE",write_str(gState[i],"->",state));gState[i]=state;}
+end_script
+
+script WsfGeoPoint SafePoint(WsfGeoPoint src,double margin)
+ WsfGeoPoint q=WsfGeoPoint.Construct(src.Latitude(),src.Longitude(),150);
+ for(int pass=0;pass<8;pass=pass+1)
+ {
+  for(int j=0;j<gObstacles.Size();j=j+1)
+  {
+   if(q.GroundRangeTo(gObstacles[j])<gRadius[j]+margin)
+   {double bearing=gObstacles[j].TrueBearingTo(q);q=WsfGeoPoint.Construct(gObstacles[j].Latitude(),gObstacles[j].Longitude(),150);q.Extrapolate(bearing,gRadius[j]+margin+100);}
+  }
+ }
+ return q;
+end_script
+
+script WsfGeoPoint OrbitCenter(WsfGeoPoint src)
+ WsfGeoPoint q=SafePoint(src,5400);
+ for(int j=0;j<3;j=j+1)
+ {
+  if(q.GroundRangeTo(gRisks[j])<9500)
+  {double bearing=gRisks[j].TrueBearingTo(q);q=WsfGeoPoint.Construct(gRisks[j].Latitude(),gRisks[j].Longitude(),150);q.Extrapolate(bearing,9600);}
+ }
+ return SafePoint(q,5400);
+end_script
+
+script void ReleaseCell(int i)
+ int c=gCell[i];
+ if(c>=0){gOwner[c]=-1;Event(gNames[i],"RELEASE_CELL",write_str("cell=",c," next=",gNext[c]));gCell[i]=-1;}
+end_script
+
+script int RouteRiskEntries(WsfRoute route)
+ int total=0;double len=route.TotalLength();
+ for(int r=0;r<3;r=r+1)
+ {
+  bool was=false;
+  for(double s=0;s<=len+499;s=s+500)
+  {
+   double pos=s;if(pos>len){pos=len;}
+   bool inside=route.LocationAtDistance(pos).GroundRangeTo(gRisks[r])<7000;
+   if(inside && !was){total=total+1;}
+   was=inside;
+  }
+ }
+ return total;
+end_script
+
+script WsfRoute MakeRoute(WsfGeoPoint src,WsfGeoPoint dst,bool avoidRisk)
+ WsfRouteFinder finder=WsfRouteFinder();
+ finder.SetMaxArcLength(700);
+ for(int j=0;j<gObstacles.Size();j=j+1){finder.Avoid(gObstacles[j],gRadius[j]+3200);}
+ if(avoidRisk){for(int j=0;j<3;j=j+1){finder.Avoid(gRisks[j],8500);}}
+ WsfRoute route=finder.Route(TIME_NOW,src,dst,50);
+ route.SetAltitude(150);route.SetSpeed(50);
+ # The geometric finder has no entry heading. Allow the mover to capture each
+ # tangent leg with its configured turn authority instead of the arc's lower rate.
+ for(int k=0;k<route.Size();k=k+1)
+ {route[k].SetRadialAcceleration(2.5);if(k<route.Size()-1){route[k].SetSwitch("approach");}}
+ return route;
+end_script
+
+script bool Navigate(int i,WsfGeoPoint dest,string reason)
+ if(gNavTag[i]==reason && gNavGoal[i].GroundRangeTo(dest)<200 && !gOrbit[i]){return true;}
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+ WsfGeoPoint goal=SafePoint(dest,3250);
+ WsfRoute path=MakeRoute(p.Location(),goal,false);
+ WsfRoute safe=MakeRoute(p.Location(),goal,true);
+ if(path.Size()<2){Event(gNames[i],"NO_PATH",reason);return false;}
+ int exposure=RouteRiskEntries(path);double cost=path.TotalLength()+5000*exposure;bool useSafe=false;
+ if(safe.Size()>=2)
+ {
+  int risks=RouteRiskEntries(safe);double score=safe.TotalLength()+5000*risks;
+  if(score<cost){path=safe;cost=score;exposure=risks;useSafe=true;}
+ }
+ if(!p.FollowRoute(path)){Event(gNames[i],"ROUTE_REJECTED",reason);return false;}
+ gNavTag[i]=reason;gNavGoal[i]=goal;gOrbit[i]=false;gPlanTime[i]=TIME_NOW;
+ gPlans.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",gNames[i],",",reason,",",Format.Fixed(path.TotalLength(),3),",",Format.Fixed(cost,3),",",exposure,",",path.Size(),",",useSafe));
+ Event(gNames[i],"PLAN_ROUTE",write_str(reason," points=",path.Size()," length=",path.TotalLength()," avoid_risks=",useSafe));
+ return true;
+end_script
+
+script void BeginOrbit(int i,WsfGeoPoint center,string state)
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+ WsfRoute orbit=WsfRoute();double start=center.TrueBearingTo(p.Location());
+ for(int k=0;k<=24;k=k+1)
+ {
+  WsfGeoPoint q=WsfGeoPoint.Construct(center.Latitude(),center.Longitude(),150);q.Extrapolate(start+15*k,2000);
+  WsfWaypoint wp=WsfWaypoint.Create(q,50);wp.SetLabel(write_str("orbit_",k));wp.SetSwitch("approach");wp.SetRadialAcceleration(1.25);
+  if(k==24){wp.SetGoToLabel("orbit_1");}
+  orbit.Append(wp);
+ }
+ p.FollowRoute(orbit);gOrbit[i]=true;gNavTag[i]="ORBIT";
+ Change(i,state);Event(gNames[i],"START_ORBIT",write_str("radius_m=2000 lat=",center.Latitude()," lon=",center.Longitude()));
+end_script
+
+script void Hold(int i,WsfGeoPoint center,string state)
+ if(gOrbit[i]){return;}
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+ if(p.GroundRangeTo(center)<2600){BeginOrbit(i,center,state);}
+ else{Change(i,write_str(state,"_TRANSIT"));Navigate(i,center,write_str(state,"_TRANSIT"));}
+end_script
+
+script string NextHop(WsfPlatform p)
+ double db=p.GroundRangeTo(gBase);if(db<=40000){return "BASE";}
+ double best=db-500;string next="";
+ for(int j=0;j<20;j=j+1)
+ {
+  if(gAlive[j] && gRole[j]>0 && gNames[j]!=p.Name())
+  {WsfPlatform q=WsfSimulation.FindPlatform(gNames[j]);double qb=q.GroundRangeTo(gBase);
+   if(p.SlantRangeTo(q)<=40000 && qb<best){best=qb;next=gNames[j];}}
+ }
+ return next;
+end_script
+
+script void Receive(WsfPlatform p,WsfMessage message)
+ if(message.Type()!="FSM_STATUS"){return;}
+ gMessages.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",message.SubType(),",",p.Name(),",RECEIVED"));
+ if(p.Name()=="BASE"){return;}
+ string next=NextHop(p);
+ if(next!="")
+ {p.Comm("status_link").SendMessage(message,next,"status_link");gMessages.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",message.SubType(),",",p.Name(),",FORWARDED_TO_",next));}
+end_script
+
+script void SendStatus(int i)
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);string next=NextHop(p);
+ if(next=="")
+ {if(gBuffer[i]==0){Event(gNames[i],"LINK_LOST","no-next-hop");}gBuffer[i]=gBuffer[i]+1;return;}
+ WsfMessage message=WsfMessage();message.SetType("FSM_STATUS");message.SetSubType(write_str(gNames[i],"_",Format.Fixed(TIME_NOW,3)));message.SetSizeInBytes(64);
+ p.Comm("status_link").SendMessage(message,next,"status_link");
+ gMessages.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",message.SubType(),",",p.Name(),",SENT_TO_",next));
+ if(gBuffer[i]>0){Event(gNames[i],"LINK_RECOVERED",write_str("coalesced_updates=",gBuffer[i]));gBuffer[i]=0;}
+end_script
+
+script void PickCell(int i)
+ int t=gTask[i];double best=1.0e30;int selected=-1;WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+ for(int c=t*6;c<t*6+6;c=c+1)
+ {if(gOwner[c]<0 && gNext[c]<10){double distance=p.GroundRangeTo(gSearch[c*10+gNext[c]]);if(distance<best){best=distance;selected=c;}}}
+ if(selected>=0)
+ {gOwner[selected]=i;gCell[i]=selected;gNavTag[i]="";gOrbit[i]=false;
+  Event(gNames[i],"ASSIGN_CELL",write_str("cell=",selected," resume_step=",gNext[selected]));}
+end_script
+
+script void AssignInitial()
+ for(int i=0;i<20;i=i+1)
+ {
+  WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);int chosen=0;double best=1.0e30;
+  for(int t=0;t<3;t=t+1){double score=p.GroundRangeTo(gAreas[t])+100000*gLoad[t];if(score<best){best=score;chosen=t;}}
+  gTask[i]=chosen;gLoad[chosen]=gLoad[chosen]+1;gHoldCenter[i]=OrbitCenter(gAreas[chosen]);
+  Event(gNames[i],"ASSIGN_AREA",write_str("S",chosen+1));PickCell(i);
+ }
+ gStarted=true;
+end_script
+
+script void SelectApproacher(int t)
+ int selected=-1;double best=1.0e30;
+ for(int i=0;i<20;i=i+1)
+ {if(gAlive[i] && gRole[i]==0 && gTask[i]==t){double range=WsfSimulation.FindPlatform(gNames[i]).GroundRangeTo(gKnown[t]);if(range<best){best=range;selected=i;}}}
+ gApproacher[t]=selected;
+ if(selected>=0)
+ {ReleaseCell(selected);gOrbit[selected]=false;gNavTag[selected]="";Event(gNames[selected],"ASSIGN_TARGET",write_str("T",t+1," from_sensor_report"));}
+end_script
+
+script void Observe(int i)
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+ foreach(WsfTrack track in p.MasterTrackList())
+ {
+  if(track.IsValid() && track.LocationValid())
+  {for(int t=0;t<3;t=t+1)
+   {if(!gFound[t] && track.TargetName()==write_str("T",t+1))
+    {gFound[t]=true;gKnown[t]=track.ReportedLocation();
+     Event(gNames[i],"DETECT_TARGET",write_str("T",t+1," lat=",Format.Fixed(gKnown[t].Latitude(),10)," lon=",Format.Fixed(gKnown[t].Longitude(),10)));
+     Event(gNames[i],"IDENTIFY_TARGET",write_str("T",t+1," type=",track.TargetType()));SelectApproacher(t);}
+   }
+  }
+ }
+end_script
+
+script void Lose(int i,string reason)
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);gLat[i]=p.Latitude();gLon[i]=p.Longitude();
+ int t=gTask[i];int cell=gCell[i];ReleaseCell(i);gAlive[i]=false;gLoad[t]=gLoad[t]-1;
+ Event(gNames[i],"DESTROYED",reason);Change(i,"DEAD");
+ WsfDraw mark=WsfDraw();mark.SetColor(1,0.2,0.2);mark.SetTextSize(13);mark.BeginText(write_str("LOST ",gNames[i]));mark.VertexLLA(gLat[i],gLon[i],10000);mark.End();
+ p.SetDamageFactor(1);WsfSimulation.DeletePlatform(gNames[i]);
+ if(!gDone[t])
+ {
+  int candidate=-1;double best=1.0e30;
+  for(int j=0;j<20;j=j+1)
+  {if(gAlive[j] && gRole[j]==0 && gTask[j]!=t && gLoad[gTask[j]]>2 && gApproacher[gTask[j]]!=j)
+   {double d=WsfSimulation.FindPlatform(gNames[j]).GroundRangeTo(gAreas[t]);if(d<best){best=d;candidate=j;}}}
+  if(candidate>=0)
+  {ReleaseCell(candidate);gLoad[gTask[candidate]]=gLoad[gTask[candidate]]-1;gTask[candidate]=t;gLoad[t]=gLoad[t]+1;
+   gNavTag[candidate]="";gOrbit[candidate]=false;gHoldCenter[candidate]=OrbitCenter(gAreas[t]);
+   Event(gNames[candidate],"REASSIGN_TASK",write_str("replaces=",gNames[i]," area=S",t+1));
+   if(cell>=0 && gNext[cell]<10){gCell[candidate]=cell;gOwner[cell]=candidate;Event(gNames[candidate],"ASSIGN_CELL",write_str("cell=",cell," resume_step=",gNext[cell]));}
+   else{PickCell(candidate);}}
+  if(gApproacher[t]==i){SelectApproacher(t);}
+ }
+end_script
+
+script void CheckRisk(int i)
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+ for(int z=0;z<3;z=z+1)
+ {
+  int ix=i*3+z;bool inside=p.GroundRangeTo(gRisks[z])<=7000;
+  if(inside && !gInside[ix])
+  {int visit=gVisits[ix];double roll=RANDOM.Uniform();if(visit<10){roll=gRolls[ix*10+visit];}gVisits[ix]=visit+1;
+   Event(gNames[i],"RISK_ENTRY",write_str("R",z+1," visit=",visit+1," u=",Format.Fixed(roll,9)," p=0.1"));
+   if(roll<0.1){Lose(i,write_str("R",z+1));return;}}
+  gInside[ix]=inside;
+ }
+end_script
+
+script void EnsureRelays()
+ for(int t=0;t<3;t=t+1)
+ {
+  if(gDone[t]){continue;}
+  double front=0;WsfGeoPoint anchor=gAreas[t];bool gap=false;int workers=0;
+  for(int i=0;i<20;i=i+1)
+  {if(gAlive[i] && gTask[i]==t && gRole[i]==0)
+   {workers=workers+1;WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);double range=p.GroundRangeTo(gBase);
+    if(range>front){front=range;anchor=p.Location();}if(NextHop(p)==""){gap=true;}}}
+  for(int slot=1;slot<=3;slot=slot+1)
+  {
+   if(front<slot*26000+6000){continue;}
+   WsfGeoPoint desired=WsfGeoPoint.Construct(35,-117,150);desired.Extrapolate(gBase.TrueBearingTo(anchor),slot*26000);desired=OrbitCenter(desired);
+   int assigned=-1;
+   for(int i=0;i<20;i=i+1){if(gAlive[i] && gTask[i]==t && gRole[i]==slot){assigned=i;}}
+   if(assigned<0 && workers>2)
+   {
+    double best=1.0e30;
+    for(int i=0;i<20;i=i+1)
+    {if(gAlive[i] && gTask[i]==t && gRole[i]==0 && gApproacher[t]!=i)
+     {double distance=WsfSimulation.FindPlatform(gNames[i]).GroundRangeTo(desired);if(distance<best){best=distance;assigned=i;}}}
+    if(assigned>=0)
+    {ReleaseCell(assigned);gRole[assigned]=slot;workers=workers-1;gRelayCenter[assigned]=desired;gNavTag[assigned]="";gOrbit[assigned]=false;
+     Event(gNames[assigned],"ASSIGN_RELAY",write_str("slot=",slot," area=S",t+1));}
+   }
+   else if(assigned>=0)
+   {
+    double shift=desired.GroundRangeTo(gRelayCenter[assigned]);
+    if((gap && shift>1500) || shift>6000)
+    {gRelayCenter[assigned]=desired;gOrbit[assigned]=false;gNavTag[assigned]="";
+     Event(gNames[assigned],"RELAY_REPOSITION",write_str("shift_m=",shift," gap=",gap));}
+   }
+  }
+ }
+end_script
+
+script void CheckObstacles()
+ if(!gStarted || gFinished){return;}
+ for(int i=0;i<20;i=i+1)
+ {if(gAlive[i])
+  {WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);
+   for(int j=0;j<gObstacles.Size();j=j+1)
+   {if(p.GroundRangeTo(gObstacles[j])<gRadius[j]){Event(gNames[i],"OBSTACLE_COLLISION",write_str("O",j+1));Lose(i,write_str("OBSTACLE_O",j+1));break;}}
+  }
+ }
+end_script
+
+script bool AvoidImminentObstacle(int i)
+ WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);int selected=gAvoid[i];
+ if(selected>=0 && p.GroundRangeTo(gObstacles[selected])>gRadius[selected]+2800)
+ {gAvoid[i]=-1;gNavTag[i]="";gOrbit[i]=false;Event(gNames[i],"AVOIDANCE_CLEARED",write_str("O",selected+1));selected=-1;}
+ if(selected<0)
+ {
+  WsfGeoPoint predicted=WsfGeoPoint.Construct(p.Latitude(),p.Longitude(),150);predicted.Extrapolate(p.Heading(),1500);
+  for(int j=0;j<gObstacles.Size();j=j+1)
+  {double d=p.GroundRangeTo(gObstacles[j]);
+   if(d<gRadius[j]+2000 && predicted.GroundRangeTo(gObstacles[j])<gRadius[j]+1200)
+   {selected=j;gAvoid[i]=j;Event(gNames[i],"AVOID_OBSTACLE",write_str("O",j+1," clearance_m=",d-gRadius[j]));break;}}
+ }
+ if(selected<0){return false;}
+ # A finite-rate outward turn handles entry-heading mismatch after replanning.
+ p.TurnToHeading(gObstacles[selected].TrueBearingTo(p.Location()),2.5);
+ Change(i,"AVOID_OBSTACLE");return true;
+end_script
+
+script void UpdateCoverage()
+ for(int k=0;k<gGrid.Size();k=k+1)
+ {if(!gSeen[k]){for(int i=0;i<20;i=i+1)
+  {if(gAlive[i] && WsfSimulation.FindPlatform(gNames[i]).SlantRangeTo(gGrid[k])<=5000){gSeen[k]=true;break;}}}}
+ for(int t=0;t<3;t=t+1)
+ {int seen=0;int count=0;
+  for(int k=0;k<gGrid.Size();k=k+1){if(gGridArea[k]==t){count=count+1;if(gSeen[k]){seen=seen+1;}}}
+  gCoverage.Writeln(write_str(Format.Fixed(TIME_NOW,6),",S",t+1,",",seen,",",count));}
+end_script
+
+script void DrawScene()
+ WsfDraw draw=WsfDraw();draw.SetLineSize(2);draw.SetTextSize(16);
+ for(int j=0;j<gObstacles.Size();j=j+1)
+ {draw.SetColor(1,0.87,0.1);draw.BeginPolyline();
+  for(int b=0;b<=360;b=b+5){WsfGeoPoint q=WsfGeoPoint.Construct(gObstacles[j].Latitude(),gObstacles[j].Longitude(),10000);q.Extrapolate(b,gRadius[j]);draw.VertexLLA(q.Latitude(),q.Longitude(),10000);}
+  draw.End();draw.BeginText(write_str("O",j+1));draw.VertexLLA(gObstacles[j].Latitude(),gObstacles[j].Longitude(),10000);draw.End();}
+ for(int j=0;j<3;j=j+1)
+ {draw.SetColor(1,0.25,0.15);draw.BeginPolyline();
+  for(int b=0;b<=360;b=b+5){WsfGeoPoint q=WsfGeoPoint.Construct(gRisks[j].Latitude(),gRisks[j].Longitude(),10000);q.Extrapolate(b,7000);draw.VertexLLA(q.Latitude(),q.Longitude(),10000);}
+  draw.End();draw.BeginText(write_str("R",j+1," 10%"));draw.VertexLLA(gRisks[j].Latitude(),gRisks[j].Longitude(),10000);draw.End();}
+ # Search cell outlines use the nominal east-west authoring dimensions, not target truth.
+ for(int c=0;c<18;c=c+1)
+ {WsfGeoPoint lo=gCellLo[c];WsfGeoPoint hi=gCellHi[c];
+  draw.SetColor(0.3,0.9,0.5);draw.SetLineSize(1);draw.BeginPolyline();
+  draw.VertexLLA(lo.Latitude(),lo.Longitude(),10000);draw.VertexLLA(lo.Latitude(),hi.Longitude(),10000);
+  draw.VertexLLA(hi.Latitude(),hi.Longitude(),10000);draw.VertexLLA(hi.Latitude(),lo.Longitude(),10000);draw.VertexLLA(lo.Latitude(),lo.Longitude(),10000);draw.End();}
+end_script
+
+script void LogAll()
+ for(int i=0;i<20;i=i+1)
+ {
+  double speed=0;double heading=0;double clearance=-1;double targetRange=-1;string next="";int step=-1;bool known=false;
+  if(gCell[i]>=0){step=gNext[gCell[i]];}
+  if(gAlive[i])
+  {
+   WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);gLat[i]=p.Latitude();gLon[i]=p.Longitude();speed=p.Speed();heading=p.Heading();clearance=1.0e30;
+   for(int j=0;j<gObstacles.Size();j=j+1){double d=p.GroundRangeTo(gObstacles[j])-gRadius[j];if(d<clearance){clearance=d;}}
+   if(gStarted){next=NextHop(p);known=gFound[gTask[i]];if(known){targetRange=p.SlantRangeTo(gKnown[gTask[i]]);}}
+   if(gStarted && Math.Fmod(TIME_NOW,5)<1)
+   {WsfDraw trail=WsfDraw();trail.SetLineSize(2);trail.SetId(write_str("trail_",i,"_",TIME_NOW));
+    if(gTask[i]==0){trail.SetColor(0.2,0.85,1);}else if(gTask[i]==1){trail.SetColor(0.95,0.6,1);}else{trail.SetColor(0.5,1,0.5);}
+    trail.BeginLines();trail.VertexLLA(gTrailLat[i],gTrailLon[i],10000);trail.VertexLLA(gLat[i],gLon[i],10000);trail.End();gTrailLat[i]=gLat[i];gTrailLon[i]=gLon[i];}
+  }
+  gData.Writeln(write_str(Format.Fixed(TIME_NOW,6),",",gNames[i],",",gAlive[i],",",gState[i],",",gTask[i],",",Format.Fixed(gLat[i],10),",",Format.Fixed(gLon[i],10),",150,",Format.Fixed(speed,4),",",Format.Fixed(heading,4),",",gCell[i],",",step,",",gRole[i],",",known,",",Format.Fixed(targetRange,4),",",next,",",Format.Fixed(clearance,3)));
+ }
+end_script
+
+script void Tick()
+ if(gFinished){return;}WsfSimulation.SetEndTime(TIME_NOW+120);if(!gStarted){return;}
+ for(int i=0;i<20;i=i+1){if(gAlive[i]){CheckRisk(i);}}
+ for(int i=0;i<20;i=i+1){if(gAlive[i]){Observe(i);}}
+ if(Math.Fmod(TIME_NOW,30)<1){EnsureRelays();}
+ int alive=0;
+ for(int i=0;i<20;i=i+1)
+ {
+  if(!gAlive[i]){continue;}alive=alive+1;
+  WsfPlatform p=WsfSimulation.FindPlatform(gNames[i]);int t=gTask[i];
+  if(AvoidImminentObstacle(i)){if(Math.Fmod(TIME_NOW,10)<1){SendStatus(i);}continue;}
+  if(gRole[i]>0){Hold(i,gRelayCenter[i],"RELAY_ORBIT");}
+  else if(gDone[t] || (gFound[t] && gApproacher[t]!=i))
+  {ReleaseCell(i);Hold(i,gHoldCenter[i],"RESERVE_ORBIT");}
+  else if(gFound[t] && gApproacher[t]==i)
+  {
+   Change(i,"APPROACH");
+   if(p.SlantRangeTo(gKnown[t])<=200)
+   {gDone[t]=true;gOrbit[i]=false;gNavTag[i]="";Event(gNames[i],"TARGET_COMPLETE",write_str("T",t+1," slant_m=",Format.Fixed(p.SlantRangeTo(gKnown[t]),4)));Change(i,"TARGET_COMPLETE");}
+   else{WsfGeoPoint dest=WsfGeoPoint.Construct(gKnown[t].Latitude(),gKnown[t].Longitude(),150);Navigate(i,dest,write_str("APPROACH_T",t+1));}
+  }
+  else
+  {
+   if(gCell[i]<0){PickCell(i);}
+   int c=gCell[i];
+   if(c<0){Hold(i,gHoldCenter[i],"RESERVE_ORBIT");}
+   else
+   {
+    int step=gNext[c];WsfGeoPoint goal=gSearch[c*10+step];
+    if(p.GroundRangeTo(goal)<300)
+    {Event(gNames[i],"SEARCH_WAYPOINT",write_str("cell=",c," step=",step));gNext[c]=step+1;gNavTag[i]="";
+     if(gNext[c]>=10){Event(gNames[i],"CELL_COMPLETE",write_str("cell=",c));ReleaseCell(i);}}
+    else{Change(i,"SEARCH");Navigate(i,goal,write_str("CELL_",c,"_STEP_",step));}
+   }
+  }
+  if(Math.Fmod(TIME_NOW,10)<1){SendStatus(i);}
+ }
+ if(Math.Fmod(TIME_NOW,5)<1){UpdateCoverage();}
+ LogAll();int completed=0;for(int t=0;t<3;t=t+1){if(gDone[t]){completed=completed+1;}}
+ if(completed==3 || alive==0)
+ {gFinished=true;UpdateCoverage();Event("MISSION","FINISHED",write_str("targets=",completed," alive=",alive));gData.Close();gEvents.Close();gMessages.Close();gPlans.Close();gCoverage.Close();WsfSimulation.Terminate();}
+end_script

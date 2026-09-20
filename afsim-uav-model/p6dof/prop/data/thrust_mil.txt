@@ -1,0 +1,11 @@
+irregular_table
+   independent_variable alt units ft
+   independent_variable mach precision float
+   dependent_variable precision float
+   alt 0.0
+      mach 0.0 0.2
+      values 8.0 8.0
+   alt 10000.0
+      mach 0.0 0.2
+      values 6.5 6.5
+end_irregular_table

@@ -1,0 +1,147 @@
+# Mission-effect demonstration. Two identical routes have geometrically equivalent
+# crossing conflicts. The UBF aircraft may avoid; the control aircraft may not.
+simulation_name "UBF Dynamic Conflict Effectiveness"
+end_time 120 sec
+
+platform_type EFFECT_UAV WSF_PLATFORM
+   spatial_domain air
+   category uav
+   mover WSF_AIR_MOVER
+      update_interval 0.1 sec
+   end_mover
+
+   sensor search_sensor WSF_GEOMETRIC_SENSOR
+      off
+      reports_location
+      frame_time 1 sec
+      elevation_field_of_view -45 deg 45 deg
+      azimuth_field_of_view -180 deg 180 deg
+      maximum_range 10 km
+   end_sensor
+
+   comm status_link WSF_COMM_TRANSCEIVER
+      off
+      transfer_rate 1 mbits/sec
+   end_comm
+
+   processor ubf WSF_UBF_PROCESSOR
+      update_interval 1 sec
+      ubf_model_file ../config/ubf_model.xml
+      ubf_goal SEARCH_ZONE
+      ubf_task ROUTE_SEARCH
+      ubf_route 34.0 -116.97 2000 m 30 m/sec
+      ubf_collision_distance 500 m
+      ubf_safe_separation 200 m
+      ubf_avoidance_turn 20
+      ubf_search_target search-zone-1
+      ubf_report_target control-node
+      ubf_scan_azimuth 45
+      ubf_report_interval 1 sec
+   end_processor
+end_platform_type
+
+platform ubf-uav EFFECT_UAV
+   side blue
+   heading 90 deg
+   route
+      position 34.0n 117.01w altitude 2000 m speed 30 m/sec
+      position 34.0n 116.97w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+# Same initial flight condition without UBF, displaced 0.05 degrees north.
+platform control-uav WSF_PLATFORM
+   side blue
+   spatial_domain air
+   category uav
+   add mover WSF_AIR_MOVER
+      update_interval 0.1 sec
+   end_mover
+   heading 90 deg
+   route
+      position 34.05n 117.01w altitude 2000 m speed 30 m/sec
+      position 34.05n 116.97w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+# Both crossing aircraft arrive at their route intersection at approximately 46 s.
+platform crossing-ubf WSF_PLATFORM
+   side red
+   spatial_domain air
+   add mover WSF_AIR_MOVER
+      update_interval 0.1 sec
+   end_mover
+   heading 180 deg
+   route
+      position 34.0124n 116.995w altitude 2000 m speed 30 m/sec
+      position 33.9876n 116.995w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+platform crossing-control WSF_PLATFORM
+   side red
+   spatial_domain air
+   add mover WSF_AIR_MOVER
+      update_interval 0.1 sec
+   end_mover
+   heading 180 deg
+   route
+      position 34.0624n 116.995w altitude 2000 m speed 30 m/sec
+      position 34.0376n 116.995w altitude 2000 m speed 30 m/sec
+   end_route
+end_platform
+
+platform control-node WSF_PLATFORM
+   side blue
+   position 35.0n 117.0w altitude 0 m
+   add comm status_link WSF_COMM_TRANSCEIVER
+      on
+      transfer_rate 1 mbits/sec
+   end_comm
+end_platform
+
+script_variables
+   double gMinUbfRange = 1.0e12;
+   double gMinControlRange = 1.0e12;
+   double gInitialGoalRange = -1.0;
+end_script_variables
+
+execute at_interval_of 0.1 sec
+   WsfPlatform ubfUav = WsfSimulation.FindPlatform("ubf-uav");
+   WsfPlatform controlUav = WsfSimulation.FindPlatform("control-uav");
+   WsfPlatform ubfCrossing = WsfSimulation.FindPlatform("crossing-ubf");
+   WsfPlatform controlCrossing = WsfSimulation.FindPlatform("crossing-control");
+   WsfGeoPoint goal = WsfGeoPoint.Construct(34.0, -116.97, 2000.0);
+
+   double ubfRange = ubfUav.SlantRangeTo(ubfCrossing);
+   double controlRange = controlUav.SlantRangeTo(controlCrossing);
+   if (ubfRange < gMinUbfRange) { gMinUbfRange = ubfRange; }
+   if (controlRange < gMinControlRange) { gMinControlRange = controlRange; }
+   if (gInitialGoalRange < 0.0) { gInitialGoalRange = ubfUav.GroundRangeTo(goal); }
+end_execute
+
+execute at_time 119.9 sec absolute
+   WsfPlatform ubfUav = WsfSimulation.FindPlatform("ubf-uav");
+   WsfGeoPoint goal = WsfGeoPoint.Construct(34.0, -116.97, 2000.0);
+   double finalGoalRange = ubfUav.GroundRangeTo(goal);
+   double progress = (gInitialGoalRange - finalGoalRange) / gInitialGoalRange;
+
+   writeln("EFFECT|ubf_min_range=", gMinUbfRange,
+           "|control_min_range=", gMinControlRange,
+           "|route_progress=", progress,
+           "|heading=", ubfUav.Heading(),
+           "|altitude=", ubfUav.Altitude(),
+           "|speed=", ubfUav.Speed());
+
+   if ((gMinControlRange < 75.0) &&
+       (gMinUbfRange >= 150.0) &&
+       (gMinUbfRange >= gMinControlRange + 100.0) &&
+       (progress >= 0.65))
+   {
+      writeln("-PASS- UBF mission effect: avoided natural crossing conflict and resumed mission");
+   }
+   else
+   {
+      writeln("-FAIL- UBF mission effect: separation or mission progress requirement not met");
+   }
+end_execute

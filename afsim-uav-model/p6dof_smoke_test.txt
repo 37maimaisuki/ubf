@@ -1,0 +1,59 @@
+# First acceptance test: a 25 kg generic fixed-wing UAV holds a 30 m/s
+# straight-and-level initial condition for 30 seconds using P6DOF physics.
+
+simulation_name "Generic UAV P6DOF Level Flight"
+end_time 30 sec
+
+include_once D:/UBF/afsim-2.9.0-win64/swdev/src/wsf_plugins/wsf_p6dof/test_mission/p6dof_types/environment/p6dof_environment.txt
+include_once p6dof/uav_object.txt
+
+platform_type GENERIC_P6DOF_UAV WSF_PLATFORM
+   spatial_domain air
+   category uav
+
+   mover WSF_P6DOF_MOVER
+      p6dof_object_type GENERIC-UAV-25KG
+      update_interval 0.01 sec
+      p6dof_position 34.0 -117.0
+      p6dof_alt 2000 m
+      p6dof_ned_heading 90 deg
+      p6dof_ned_pitch 1.59 deg
+      p6dof_ned_roll 0 deg
+      # NED velocity: north, east, down in ft/s. 98.4252 ft/s = 30 m/s.
+      p6dof_set_velocity_ned_fps 0.0 98.4252 0.0
+   end_mover
+
+   execute at_time 0.01 sec absolute
+      WsfP6DOF_Mover m = (WsfP6DOF_Mover)PLATFORM.Mover();
+      m.EnableDirectThrottleInput();
+      m.MoveThrottleToFull();
+   end_execute
+end_platform_type
+
+platform uav-1 GENERIC_P6DOF_UAV
+   side blue
+end_platform
+
+execute at_time 29.9 sec absolute
+   WsfPlatform uav = WsfSimulation.FindPlatform("uav-1");
+   WsfP6DOF_Mover mover = (WsfP6DOF_Mover)uav.Mover();
+   double altitudeError = MATH.Fabs(uav.Altitude() - 2000.0);
+   double speedError = MATH.Fabs(uav.Speed() - 30.0);
+   double rollError = MATH.Fabs(uav.Roll());
+   if ((altitudeError <= 20.0) && (speedError <= 2.0) && (rollError <= 2.0))
+   {
+      writeln("-PASS- Generic UAV P6DOF level flight: altitude=", uav.Altitude(),
+              " m speed=", uav.Speed(), " m/s pitch=", uav.Pitch(),
+              " deg roll=", uav.Roll(), " deg alpha=", mover.GetAlpha(),
+              " deg throttle=", mover.GetThrottleMilitaryPosition(),
+              " thrust=", mover.GetTotalThrust(), " N");
+   }
+   else
+   {
+      writeln("-FAIL- Generic UAV P6DOF level flight: altitude=", uav.Altitude(),
+              " m speed=", uav.Speed(), " m/s pitch=", uav.Pitch(),
+              " deg roll=", uav.Roll(), " deg alpha=", mover.GetAlpha(),
+              " deg throttle=", mover.GetThrottleMilitaryPosition(),
+              " thrust=", mover.GetTotalThrust(), " N");
+   }
+end_execute

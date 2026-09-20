@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline logging exercise. Values and priorities are teaching inputs only. -->
+<ubf-model version="2">
+  <behaviors>
+    <composite id="LOGGING" policy="RANKED">
+      <leaf id="ALERT_LOG" template="ALERT_LOG" semantic-type="DIAGNOSTIC"
+            intent="record-warning" recommendation="20">
+        <when source="flag" key="report_enabled" value="true"/>
+        <when source="flag" key="warning_active" value="true"/>
+      </leaf>
+      <leaf id="ROUTINE_LOG" template="ROUTINE_LOG" semantic-type="DIAGNOSTIC"
+            intent="record-sample" recommendation="0">
+        <when source="flag" key="report_enabled" value="true"/>
+      </leaf>
+    </composite>
+  </behaviors>
+  <behavior-relations>
+    <relation type="PREEMPTS" from="ALERT_LOG" to="ROUTINE_LOG" resource="LOG_CHANNEL"/>
+  </behavior-relations>
+  <actions>
+    <action id="ALERT_LOG" semantic-type="DIAGNOSTIC" afsim-type="WRITE_LOG"
+            capability="logger" order="1" base-priority="20" valid-for="1">
+      <parameter name="value" source="sample_value" min="0" max="100" unit="demo-unit"/>
+      <resource id="LOG_CHANNEL" mode="EXCLUSIVE" amount="1"/>
+    </action>
+    <action id="ROUTINE_LOG" semantic-type="DIAGNOSTIC" afsim-type="WRITE_LOG"
+            capability="logger" order="2" base-priority="10" valid-for="1">
+      <parameter name="value" source="sample_value" min="0" max="100" unit="demo-unit"/>
+      <resource id="LOG_CHANNEL" mode="EXCLUSIVE" amount="1"/>
+    </action>
+    <!-- The current core requires this id and NAVIGATION semantic for fallback.
+         Here its executor only records an idle event; it cannot command a vehicle. -->
+    <action id="HOLD_SAFE" semantic-type="NAVIGATION" afsim-type="LOG_IDLE"
+            capability="idle-logger" order="999" base-priority="0" valid-for="1">
+      <resource id="LOG_CHANNEL" mode="EXCLUSIVE" amount="1"/>
+    </action>
+  </actions>
+</ubf-model>
